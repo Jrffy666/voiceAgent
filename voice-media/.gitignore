@@ -1,0 +1,8 @@
+models/
+*.wav
+*.mp3
+*.pcm
+*.log
+__pycache__/
+.pytest_cache/
+

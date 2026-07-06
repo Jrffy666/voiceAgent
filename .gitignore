@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.log
+*.tsbuildinfo
+.venv/
+.env
+logs/
+node_modules/
+dist/
+build/
+data/postgres-local/
+ai-agent/models/
+voice-media/models/
+*.incomplete
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
