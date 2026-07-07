@@ -7,9 +7,11 @@ param(
     [int]$PgPort = 55432,
     [string]$PythonExe = "C:\Users\20120\anaconda3\envs\torch-gpu\python.exe",
     [int]$AgentPort = 8001,
+    [int]$TtsPort = 8002,
     [int]$BackendPort = 3000,
     [int]$FrontendPort = 5173,
     [switch]$SkipBuild,
+    [switch]$SkipTts,
     [switch]$Restart
 )
 
@@ -60,9 +62,9 @@ function Stop-PortIfRequested {
     }
 
     $pids = @(Get-ListeningPids -Port $Port)
-    foreach ($pid in $pids) {
-        Write-Host "Stopping $Name on port $Port, PID $pid"
-        Stop-Process -Id $pid -Force
+    foreach ($processId in $pids) {
+        Write-Host "Stopping $Name on port $Port, PID $processId"
+        Stop-Process -Id $processId -Force
     }
 
     for ($i = 0; $i -lt 30; $i++) {
@@ -282,6 +284,7 @@ function Start-Agent {
         Start-CmdService -Name "ai-agent" -WorkingDirectory $agentDir -Lines @(
             "set PYTHONDONTWRITEBYTECODE=1",
             "set PYTHONPATH=$agentSrc",
+            "set QWEN_MODEL_ID=qwen3.5-2b",
             "`"$PythonExe`" -m uvicorn voice_agent.api.qwen_server:app --host 127.0.0.1 --port $AgentPort >> `"$LogsDir\ai-agent.log`" 2>&1"
         )
     }
@@ -292,17 +295,51 @@ function Start-Agent {
     } | Out-Null
 }
 
+function Start-Tts {
+    Write-Step "Starting TTS"
+
+    Stop-PortIfRequested -Name "TTS" -Port $TtsPort
+    if (Test-PortListening -Port $TtsPort) {
+        Write-Host "TTS is already listening on 127.0.0.1:$TtsPort"
+    }
+    else {
+        if (-not (Test-Path $PythonExe)) {
+            throw "Python executable not found: $PythonExe"
+        }
+
+        $voiceDir = Join-Path $Root "voice-media"
+        $envRoot = Split-Path -Parent $PythonExe
+        $audioBin = Join-Path $envRoot "Library\bin"
+        $pythonScripts = Join-Path $envRoot "Scripts"
+        Start-CmdService -Name "tts" -WorkingDirectory $voiceDir -Lines @(
+            "set PYTHONDONTWRITEBYTECODE=1",
+            "set `"PATH=$envRoot;$audioBin;$pythonScripts;%PATH%`"",
+            "set TTS_PORT=$TtsPort",
+            "`"$PythonExe`" -u scripts\tts_server.py >> `"$LogsDir\tts.log`" 2>&1"
+        )
+    }
+
+    Wait-HttpOk -Name "TTS" -Url "http://127.0.0.1:$TtsPort/health" -TimeoutSeconds 300 -Ready {
+        param($body)
+        return $body.status -eq "ok" -and $body.model_loaded -eq $true
+    } | Out-Null
+}
+
 function Start-Backend {
     Write-Step "Starting backend"
 
     Stop-PortIfRequested -Name "backend" -Port $BackendPort
     if (Test-PortListening -Port $BackendPort) {
-        Write-Host "backend is already listening on 127.0.0.1:$BackendPort"
+    Write-Host "backend is already listening on 127.0.0.1:$BackendPort"
     }
     else {
         $backendDir = Join-Path $Root "backend"
+        $ttsEnabledValue = if ($SkipTts) { "false" } else { "true" }
         Start-CmdService -Name "backend" -WorkingDirectory $backendDir -Lines @(
             "set PORT=$BackendPort",
+            "set AI_AGENT_URL=http://127.0.0.1:$AgentPort",
+            "set TTS_SERVICE_URL=http://127.0.0.1:$TtsPort",
+            "set TTS_ENABLED=$ttsEnabledValue",
             "node dist\index.js >> `"$LogsDir\backend.log`" 2>&1"
         )
     }
@@ -353,10 +390,20 @@ Write-Step "VoiceAgent one-click startup"
 Write-Host "Project root: $Root"
 Write-Host "Logs: $LogsDir"
 Write-Host "Restart existing services: $Restart"
+Write-Host "Skip voice-media/TTS: $SkipTts"
+Write-Host "Frontend URL: http://127.0.0.1:$FrontendPort/"
 
 Start-Postgres
 Build-Backend
 Start-Agent
+if ($SkipTts) {
+    Write-Step "Skipping voice-media/TTS"
+    Stop-PortIfRequested -Name "TTS" -Port $TtsPort
+    Write-Host "voice-media/TTS will not be started. Backend will run with TTS_ENABLED=false."
+}
+else {
+    Start-Tts
+}
 Start-Backend
 Build-Frontend
 Start-Frontend
@@ -364,8 +411,13 @@ Start-Frontend
 Write-Step "All services are ready"
 Write-Host "PostgreSQL: postgres://$PgUser`:******@127.0.0.1:$PgPort/$PgDatabase"
 Write-Host "ai-agent:   http://127.0.0.1:$AgentPort/health"
+if ($SkipTts) {
+    Write-Host "TTS:        skipped (-SkipTts)"
+}
+else {
+    Write-Host "TTS:        http://127.0.0.1:$TtsPort/health"
+}
 Write-Host "backend:    http://127.0.0.1:$BackendPort/health"
 Write-Host "frontend:   http://127.0.0.1:$FrontendPort/"
 Write-Host ""
 Write-Host "Open frontend: http://127.0.0.1:$FrontendPort/"
-

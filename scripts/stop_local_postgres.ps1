@@ -24,9 +24,9 @@ if ($LASTEXITCODE -eq 0) {
 
 $pidFile = Join-Path $resolvedDataDir "postmaster.pid"
 if (Test-Path $pidFile) {
-    $pid = Get-Content -LiteralPath $pidFile -First 1
-    if ($pid -and (Get-Process -Id ([int]$pid) -ErrorAction SilentlyContinue)) {
-        Stop-Process -Id ([int]$pid) -Force
+    $processId = Get-Content -LiteralPath $pidFile -First 1
+    if ($processId -and (Get-Process -Id ([int]$processId) -ErrorAction SilentlyContinue)) {
+        Stop-Process -Id ([int]$processId) -Force
         Write-Host "Local PostgreSQL process stopped."
     }
 }
