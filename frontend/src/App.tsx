@@ -1331,6 +1331,20 @@ function App() {
   }, [loadDashboard]);
 
   useEffect(() => {
+    if (activePage !== "records") {
+      return undefined;
+    }
+
+    const intervalId = window.setInterval(() => {
+      if (!loading) {
+        void loadDashboard(submittedSearch);
+      }
+    }, 3000);
+
+    return () => window.clearInterval(intervalId);
+  }, [activePage, loadDashboard, loading, submittedSearch]);
+
+  useEffect(() => {
     void loadSelectedDetail(selectedRegistration);
   }, [loadSelectedDetail, selectedRegistration]);
 
