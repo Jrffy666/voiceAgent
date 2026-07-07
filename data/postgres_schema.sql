@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS conversation_turns (
     turn_index INTEGER NOT NULL,
     user_message TEXT NOT NULL,
     agent_reply TEXT NOT NULL,
-    intent TEXT,
     fields_snapshot_json TEXT NOT NULL DEFAULT '{}',
     missing_fields_json TEXT NOT NULL DEFAULT '[]',
     field_confidence_json TEXT NOT NULL DEFAULT '{}',
