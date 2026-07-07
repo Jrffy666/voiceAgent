@@ -1,4 +1,4 @@
-export type HealthState = "ok" | "not_ready" | "offline" | "unknown";
+﻿export type HealthState = "ok" | "not_ready" | "offline" | "unknown";
 
 export type SessionStatus = "collecting" | "completed" | "cancelled" | "failed";
 export type NotificationStatus = "pending" | "sent" | "failed";
@@ -62,7 +62,6 @@ export interface ConversationTurn {
   turn_index: number;
   user_message: string;
   agent_reply: string;
-  intent: string | null;
   fields_snapshot_json: string;
   missing_fields_json: string;
   field_confidence_json: string;
@@ -85,7 +84,6 @@ export interface AgentChatResponse {
   session_id: string;
   session_status: SessionStatus;
   reply: string;
-  intent?: string | null;
   fields: VisitorFields;
   missing_fields: string[];
   is_complete: boolean;
@@ -98,6 +96,40 @@ export interface AgentChatResponse {
   latency_ms: number;
   model_id?: string | null;
   model_device?: string | null;
+  speech?: {
+    ok: boolean;
+    provider: string;
+    model_id: string;
+    speaker: string;
+    language: string;
+    audio_url: string;
+    audio_path?: string;
+    filename?: string;
+    sample_rate: number;
+    duration_sec: number;
+    latency_ms: number;
+    cached: boolean;
+    error?: string;
+  } | null;
+}
+
+export interface AgentModelInfo {
+  model_id: string;
+  path: string;
+  is_loaded: boolean;
+}
+
+export interface AgentModelsResponse {
+  current_model_id: string | null;
+  current_model_device: string | null;
+  models: AgentModelInfo[];
+}
+
+export interface SwitchModelResponse {
+  status: string;
+  model_id: string;
+  model_device: string;
+  model_path: string;
 }
 
 export interface BackendHealth {
@@ -118,9 +150,24 @@ export interface BackendHealth {
       model_id?: string | null;
       error?: string;
     };
+    tts?: {
+      ok?: boolean;
+      status?: string;
+      provider?: string;
+      model_loaded?: boolean;
+      model_id?: string;
+      device?: string;
+      dtype?: string;
+      allowed_speakers?: string[];
+      default_speaker?: string;
+      error?: string;
+    };
   };
   config?: {
     ai_agent_url?: string;
+    tts_enabled?: boolean;
+    tts_service_url?: string;
+    tts_default_speaker?: string;
     database_timezone?: string;
     notification_channel?: string;
     notification_retry_interval_ms?: number;
@@ -131,3 +178,5 @@ export interface RegistrationSearch {
   plateNumber: string;
   phone: string;
 }
+
+

@@ -79,7 +79,7 @@ export const sampleSessions: VisitorSession[] = [
       visit_reason: "送货",
       entry_time: "2026-06-24 16:28:10",
     },
-    model_id: "qwen2.5-1.5b-instruct",
+    model_id: "qwen3.5-2b",
     model_device: "cuda:0",
     started_at: "2026-06-24 16:27:50",
     last_activity_at: "2026-06-24 16:28:10",

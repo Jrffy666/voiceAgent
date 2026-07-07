@@ -1,8 +1,13 @@
-models/
+models/**
+!models/
+!models/.gitkeep
+output/**
+!output/
+!output/**/
+!output/**/.gitkeep
 *.wav
 *.mp3
 *.pcm
 *.log
 __pycache__/
 .pytest_cache/
-

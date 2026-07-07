@@ -19,6 +19,7 @@ Use the existing GPU Python environment:
 
 ```powershell
 & 'C:\Users\20120\anaconda3\envs\torch-gpu\python.exe' -m pip install -r .\voice-media\requirements-download.txt
+& 'C:\Users\20120\anaconda3\envs\torch-gpu\python.exe' -m pip install -r .\voice-media\requirements-runtime.txt
 & 'C:\Users\20120\anaconda3\envs\torch-gpu\python.exe' .\voice-media\scripts\download_models.py
 ```
 
@@ -71,4 +72,75 @@ There is also a PowerShell wrapper if you prefer it:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\voice-media\scripts\voice_python.ps1 .\voice-media\scripts\verify_audio_tools.py
+```
+
+## Qwen TTS Smoke Test
+
+Generate one local WAV sample:
+
+```powershell
+.\voice-media\scripts\voice_python.cmd -u .\voice-media\scripts\test_tts.py --speaker Vivian --text "您好，请问车牌号多少，今天找哪家公司，什么事儿？"
+```
+
+Generate comparison samples for the Chinese speakers:
+
+```powershell
+.\voice-media\scripts\voice_python.cmd -u .\voice-media\scripts\test_tts.py --limit-speakers 5 --limit-texts 1
+```
+
+Generate a style-controlled visitor registration sample:
+
+```powershell
+.\voice-media\scripts\voice_python.cmd -u .\voice-media\scripts\test_tts.py --speaker Vivian --text "您好，请问车牌号多少，今天找哪家公司，什么事儿？" --instruct "用自然、礼貌、清晰、适合电话门岗登记的语气说。"
+```
+
+Generated files are written to:
+
+```text
+voice-media/output/tts-eval/
+```
+
+Current workstation note: use `bfloat16` for Qwen3-TTS on CUDA. `float16`
+loaded the model but triggered a CUDA device-side assertion during generation
+with the current local PyTorch/Transformers/Qwen-TTS combination.
+
+## TTS Service
+
+Start the local Qwen-TTS service:
+
+```powershell
+.\voice-media\scripts\run_tts_server.bat
+```
+
+Default URL:
+
+```text
+http://127.0.0.1:8002
+```
+
+Endpoints:
+
+```text
+GET  /health
+POST /tts
+GET  /media/tts/{filename}
+```
+
+The service keeps the Qwen3-TTS model loaded and writes generated WAV files to:
+
+```text
+voice-media/output/tts-service/
+```
+
+Supported speakers are intentionally limited to:
+
+```text
+Vivian
+Uncle_Fu
+```
+
+Run a service-level smoke test without opening a port:
+
+```powershell
+.\voice-media\scripts\voice_python.cmd -u .\voice-media\scripts\smoke_test_tts_service.py
 ```

@@ -1,4 +1,4 @@
-import {
+﻿import {
   Bell,
   AudioLines,
   Bot,
@@ -7,7 +7,6 @@ import {
   CircleAlert,
   Database,
   FileText,
-  Gauge,
   Loader2,
   MessageSquareText,
   Mic,
@@ -28,16 +27,27 @@ import {
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getHealth, getNotifications, getRegistrations, getSessionDetail, getSessions, sendAgentMessage } from "./api";
+import {
+  getHealth,
+  getNotifications,
+  getRegistrations,
+  getSessionDetail,
+  getSessions,
+  listAgentModels,
+  sendAgentMessage,
+  switchAgentModel,
+} from "./api";
 import { filterRegistrations, hasSearch } from "./search";
 import { sampleNotifications, sampleRegistrations, sampleSessions } from "./sampleData";
 import type {
   AgentChatResponse,
+  AgentModelsResponse,
   BackendHealth,
   GuardNotification,
   HealthState,
   RegistrationSearch,
   SessionDetail,
+  SwitchModelResponse,
   VisitorFields,
   VisitorRegistration,
   VisitorSession,
@@ -51,14 +61,10 @@ const emptySearch: RegistrationSearch = {
 type PageKey = "records" | "agent" | "voice";
 
 const navItems = [
-  { label: "Dashboard", icon: Gauge, page: "records" as const },
   { label: "Records", icon: Table2, page: "records" as const },
-  { label: "Sessions", icon: MessageSquareText, page: "records" as const },
   { label: "Agent", icon: Bot, page: "agent" as const },
   { label: "Voice", icon: AudioLines, page: "voice" as const },
 ];
-
-const agentExamples = ["今天有多少辆车入园？", "13800001234 访问过几次？", "蓝色鲸鱼科技最近访客"];
 
 function healthState(health: BackendHealth | null, offline: boolean): HealthState {
   if (offline) {
@@ -134,11 +140,9 @@ function buildNotificationMap(notifications: GuardNotification[]): Map<string, G
 
 function Sidebar({
   activePage,
-  notificationChannel,
   onSelectPage,
 }: {
   activePage: PageKey;
-  notificationChannel: string;
   onSelectPage: (page: PageKey) => void;
 }) {
   return (
@@ -156,9 +160,7 @@ function Sidebar({
       <nav className="navList" aria-label="Sections">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const active =
-            item.page === activePage &&
-            (item.page === "agent" || item.page === "voice" || item.label === "Records");
+          const active = item.page === activePage;
           return (
             <button
               className={active ? "navItem active" : "navItem"}
@@ -173,10 +175,6 @@ function Sidebar({
         })}
       </nav>
 
-      <div className="sidebarFooter">
-        <div className="footerLabel">Notification</div>
-        <div className="footerValue">{notificationChannel}</div>
-      </div>
     </aside>
   );
 }
@@ -489,44 +487,6 @@ function RecordDetail({
   );
 }
 
-function AgentReservePanel() {
-  return (
-    <section className="panel agentPanel" aria-labelledby="agent-title">
-      <div className="panelHeading">
-        <div>
-          <h2 id="agent-title">Agent</h2>
-          <p>预留问答模块</p>
-        </div>
-        <span className="statusBadge pending">待接入</span>
-      </div>
-
-      <div className="agentInput">
-        <Bot size={18} />
-        <input disabled value="数据问答接口未启用" readOnly />
-      </div>
-
-      <div className="agentExamples">
-        {agentExamples.map((example) => (
-          <button key={example} type="button" disabled>
-            {example}
-          </button>
-        ))}
-      </div>
-
-      <div className="agentPlan">
-        <div>
-          <span>Future endpoint</span>
-          <strong>/api/agent/query</strong>
-        </div>
-        <div>
-          <span>Context</span>
-          <strong>registrations + sessions</strong>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -559,6 +519,101 @@ function createMessage(role: ChatMessage["role"], content: string): ChatMessage 
   };
 }
 
+type ModelCommand =
+  | { kind: "help" }
+  | { kind: "list" }
+  | { kind: "current" }
+  | { kind: "switch"; modelId: string };
+
+type ModelStatus = {
+  modelId: string | null;
+  device: string | null;
+};
+
+function parseModelCommand(input: string): ModelCommand | null {
+  const trimmed = input.trim();
+  if (!trimmed.toLowerCase().startsWith("/model")) {
+    return null;
+  }
+
+  const parts = trimmed.split(/\s+/);
+  if (parts[0].toLowerCase() !== "/model") {
+    return null;
+  }
+
+  const action = parts[1]?.toLowerCase();
+  if (!action || action === "list") {
+    return { kind: "list" };
+  }
+  if (action === "current") {
+    return { kind: "current" };
+  }
+  if (action === "help") {
+    return { kind: "help" };
+  }
+
+  return {
+    kind: "switch",
+    modelId: parts.slice(1).join(" "),
+  };
+}
+
+function formatModelHelp(): string {
+  return [
+    "Model commands:",
+    "/model or /model list - list available models",
+    "/model current - show the loaded model",
+    "/model <model_id> - switch model, for example /model qwen3.5-2b",
+  ].join("\n");
+}
+
+function formatModelsResponse(response: AgentModelsResponse): string {
+  const lines = response.models.map((model) => {
+    const marker = model.is_loaded ? "*" : "-";
+    return `${marker} ${model.model_id}`;
+  });
+  return [
+    `Current model: ${response.current_model_id ?? "none"}`,
+    `Device: ${response.current_model_device ?? "unknown"}`,
+    "Available models:",
+    ...(lines.length > 0 ? lines : ["- none"]),
+  ].join("\n");
+}
+
+function formatSwitchModelResponse(response: SwitchModelResponse): string {
+  return [
+    `Model switch ${response.status}.`,
+    `Current model: ${response.model_id}`,
+    `Device: ${response.model_device}`,
+  ].join("\n");
+}
+
+async function executeModelCommand(command: ModelCommand): Promise<{ reply: string; status?: ModelStatus }> {
+  if (command.kind === "help") {
+    return { reply: formatModelHelp() };
+  }
+
+  if (command.kind === "list" || command.kind === "current") {
+    const response = await listAgentModels();
+    return {
+      reply: formatModelsResponse(response),
+      status: {
+        modelId: response.current_model_id,
+        device: response.current_model_device,
+      },
+    };
+  }
+
+  const response = await switchAgentModel(command.modelId);
+  return {
+    reply: formatSwitchModelResponse(response),
+    status: {
+      modelId: response.model_id,
+      device: response.model_device,
+    },
+  };
+}
+
 function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: RegistrationSearch) => void }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -566,18 +621,29 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
     createMessage("assistant", "您好，请说明您的姓名、车牌号、手机号、访问单位和来访事由。"),
   ]);
   const [lastResult, setLastResult] = useState<AgentChatResponse | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus>({ modelId: null, device: null });
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
   const completed = lastResult?.is_complete || lastResult?.session_status === "completed";
-  const canSend = draft.trim().length > 0 && !sending && !completed;
+  const draftModelCommand = parseModelCommand(draft);
+  const canSend = draft.trim().length > 0 && !sending && (!completed || Boolean(draftModelCommand));
   const missingFields = new Set(lastResult?.missing_fields ?? []);
   const fields = lastResult?.fields ?? {};
+
+  async function runModelCommand(command: ModelCommand): Promise<string> {
+    const result = await executeModelCommand(command);
+    if (result.status) {
+      setModelStatus(result.status);
+    }
+    return result.reply;
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const userMessage = draft.trim();
-    if (!userMessage || sending || completed) {
+    const modelCommand = parseModelCommand(userMessage);
+    if (!userMessage || sending || (completed && !modelCommand)) {
       return;
     }
 
@@ -587,10 +653,16 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
     setMessages((current) => [...current, createMessage("user", userMessage)]);
 
     try {
+      if (modelCommand) {
+        const reply = await runModelCommand(modelCommand);
+        setMessages((current) => [...current, createMessage("assistant", reply)]);
+        return;
+      }
+
       const result = await sendAgentMessage({
         sessionId,
         userMessage,
-        maxNewTokens: 128,
+        maxNewTokens: 384,
       });
       setSessionId(result.session_id);
       setLastResult(result);
@@ -665,7 +737,7 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
         <form className="chatComposer" onSubmit={handleSubmit}>
           <textarea
             aria-label="访客对话输入"
-            disabled={sending || completed}
+            disabled={sending}
             placeholder={
               completed
                 ? "本次登记已完成，请开启新会话"
@@ -715,11 +787,11 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
           <div className="agentResultStack">
             <div>
               <span>模型</span>
-              <strong>{lastResult?.model_id ?? "-"}</strong>
+              <strong>{lastResult?.model_id ?? modelStatus.modelId ?? "-"}</strong>
             </div>
             <div>
               <span>设备</span>
-              <strong>{lastResult?.model_device ?? "-"}</strong>
+              <strong>{lastResult?.model_device ?? modelStatus.device ?? "-"}</strong>
             </div>
             <div>
               <span>耗时</span>
@@ -768,11 +840,13 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   const [manualText, setManualText] = useState("");
   const [transcriptDraft, setTranscriptDraft] = useState("");
   const [lastResult, setLastResult] = useState<AgentChatResponse | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus>({ modelId: null, device: null });
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const speechSupported = typeof window !== "undefined" && getSpeechRecognitionConstructor() !== null;
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -780,14 +854,33 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   const missingFields = new Set(lastResult?.missing_fields ?? []);
   const fields = lastResult?.fields ?? {};
   const canTalk = speechSupported && !sending && !completed;
+  const canReplaySpeech = ttsSupported || Boolean(lastResult?.speech?.ok);
+  const manualModelCommand = parseModelCommand(manualText);
+  const canSubmitManual = manualText.trim().length > 0 && !sending && (!completed || Boolean(manualModelCommand));
   const voiceUrl = `${window.location.origin}/voice`;
 
   const speak = useCallback(
-    (text: string) => {
-      if (!ttsSupported || !text.trim()) {
+    (text: string, audioUrl?: string | null) => {
+      if (!text.trim()) {
         return;
       }
-      window.speechSynthesis.cancel();
+      audioRef.current?.pause();
+      audioRef.current = null;
+      if (ttsSupported) {
+        window.speechSynthesis.cancel();
+      }
+      if (audioUrl) {
+        const audio = new Audio(audioUrl);
+        audioRef.current = audio;
+        audio.onplay = () => setSpeaking(true);
+        audio.onended = () => setSpeaking(false);
+        audio.onerror = () => setSpeaking(false);
+        void audio.play().catch(() => setSpeaking(false));
+        return;
+      }
+      if (!ttsSupported) {
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "zh-CN";
       utterance.rate = 1;
@@ -801,17 +894,19 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   );
 
   const stopSpeaking = useCallback(() => {
-    if (!ttsSupported) {
-      return;
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (ttsSupported) {
+      window.speechSynthesis.cancel();
     }
-    window.speechSynthesis.cancel();
     setSpeaking(false);
   }, [ttsSupported]);
 
   const submitVoiceText = useCallback(
     async (rawText: string) => {
       const userMessage = rawText.trim();
-      if (!userMessage || sending || completed) {
+      const modelCommand = parseModelCommand(userMessage);
+      if (!userMessage || sending || (completed && !modelCommand)) {
         return;
       }
 
@@ -823,15 +918,25 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
       setMessages((current) => [...current, createMessage("user", userMessage)]);
 
       try {
+        if (modelCommand) {
+          const commandResult = await executeModelCommand(modelCommand);
+          if (commandResult.status) {
+            setModelStatus(commandResult.status);
+          }
+          setMessages((current) => [...current, createMessage("assistant", commandResult.reply)]);
+          return;
+        }
+
         const result = await sendAgentMessage({
           sessionId,
           userMessage,
-          maxNewTokens: 128,
+          maxNewTokens: 384,
+          includeSpeech: true,
         });
         setSessionId(result.session_id);
         setLastResult(result);
         setMessages((current) => [...current, createMessage("assistant", result.reply)]);
-        speak(result.reply);
+        speak(result.reply, result.speech?.ok ? result.speech.audio_url : null);
       } catch (error) {
         const message = error instanceof Error ? error.message : "语音对话请求失败";
         setVoiceError(message);
@@ -909,6 +1014,8 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   useEffect(() => {
     return () => {
       recognitionRef.current?.abort();
+      audioRef.current?.pause();
+      audioRef.current = null;
       if (ttsSupported) {
         window.speechSynthesis.cancel();
       }
@@ -946,7 +1053,7 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   function replayLastReply() {
     const lastAssistantMessage = [...messages].reverse().find((message) => message.role === "assistant");
     if (lastAssistantMessage) {
-      speak(lastAssistantMessage.content);
+      speak(lastAssistantMessage.content, lastResult?.speech?.ok ? lastResult.speech.audio_url : null);
     }
   }
 
@@ -1000,7 +1107,7 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
             className="iconButton voiceIconButton"
             type="button"
             onClick={replayLastReply}
-            disabled={!ttsSupported || messages.length === 0}
+            disabled={!canReplaySpeech || messages.length === 0}
             aria-label="重播回复"
           >
             <Volume2 size={18} />
@@ -1012,12 +1119,12 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
 
         <form className="voiceManualForm" onSubmit={handleManualSubmit}>
           <input
-            disabled={sending || completed}
+            disabled={sending}
             placeholder="语音不可用时可输入文字"
             value={manualText}
             onChange={(event) => setManualText(event.target.value)}
           />
-          <button className="primaryButton" type="submit" disabled={!manualText.trim() || sending || completed}>
+          <button className="primaryButton" type="submit" disabled={!canSubmitManual}>
             <SendHorizontal size={17} />
             发送
           </button>
@@ -1030,7 +1137,7 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
             <h2 id="voice-conversation-title">对话</h2>
             <p>{speechSupported ? "浏览器语音识别已就绪" : "当前浏览器缺少语音识别"}</p>
           </div>
-          <span className={`statusBadge ${ttsSupported ? "sent" : "none"}`}>{ttsSupported ? "可播报" : "仅文字"}</span>
+          <span className={`statusBadge ${canReplaySpeech ? "sent" : "none"}`}>{canReplaySpeech ? "可播报" : "仅文字"}</span>
         </div>
 
         <div className="chatTranscript voiceTranscript" aria-live="polite">
@@ -1077,6 +1184,17 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
                 </div>
               );
             })}
+          </div>
+
+          <div className="agentResultStack">
+            <div>
+              <span>Model</span>
+              <strong>{lastResult?.model_id ?? modelStatus.modelId ?? "-"}</strong>
+            </div>
+            <div>
+              <span>Device</span>
+              <strong>{lastResult?.model_device ?? modelStatus.device ?? "-"}</strong>
+            </div>
           </div>
 
           {lastResult?.registration ? (
@@ -1255,7 +1373,6 @@ function App() {
     () => filterRegistrations(registrations, submittedSearch),
     [registrations, submittedSearch],
   );
-  const notificationChannel = offline ? "offline" : health?.config?.notification_channel ?? "unknown";
   const pageTitle =
     activePage === "agent" ? "Agent 对话入口" : activePage === "voice" ? "扫码语音登记" : "访客登记记录";
   const pageSubtitle =
@@ -1267,7 +1384,7 @@ function App() {
 
   return (
     <div className="appShell">
-      <Sidebar activePage={activePage} notificationChannel={notificationChannel} onSelectPage={handleSelectPage} />
+      <Sidebar activePage={activePage} onSelectPage={handleSelectPage} />
       <main className="mainArea">
         <TopBar
           health={health}
@@ -1317,7 +1434,6 @@ function App() {
                 detail={detail}
                 loading={detailLoading}
               />
-              <AgentReservePanel />
             </aside>
           </div>
         )}
@@ -1327,3 +1443,4 @@ function App() {
 }
 
 export default App;
+

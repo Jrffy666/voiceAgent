@@ -1,0 +1,4 @@
+fastapi>=0.115.0
+uvicorn>=0.30.0
+soundfile>=0.12.1
+qwen-tts>=0.1.0

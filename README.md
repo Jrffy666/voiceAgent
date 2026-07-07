@@ -66,6 +66,9 @@ data/
 
 ai-agent/
   Python FastAPI service running local Qwen model
+
+voice-media/
+  Local FunASR/Qwen-TTS model assets and the Qwen-TTS HTTP service
 ```
 
 ## Current Status
@@ -105,6 +108,29 @@ Run agent tests:
 
 ```powershell
 .\ai-agent\scripts\run_agent_tests.bat
+```
+
+### voice-media
+
+Initial TTS service implemented.
+
+Responsibilities:
+
+- Keeps local Qwen3-TTS loaded as a persistent HTTP service.
+- Converts backend/agent text replies into WAV speech.
+- Serves generated audio files from `/media/tts/{filename}`.
+- Limits first-version voice choices to `Vivian` and `Uncle_Fu`.
+
+Start the TTS service:
+
+```powershell
+.\voice-media\scripts\run_tts_server.bat
+```
+
+Run a service smoke test:
+
+```powershell
+.\voice-media\scripts\voice_python.cmd -u .\voice-media\scripts\smoke_test_tts_service.py
 ```
 
 ### data
@@ -241,7 +267,7 @@ Frontend responsibilities:
 - Show conversation transcripts.
 - Show guard notification status.
 
-The first voice version uses browser speech recognition and browser TTS, then calls the existing backend `/api/chat` endpoint. For mobile QR-code access, serve the frontend over HTTPS before relying on microphone permissions outside localhost.
+The first voice version uses browser speech recognition, calls the existing backend `/api/chat` endpoint with `include_speech=true`, then plays `speech.audio_url` from the Qwen-TTS service when available. Browser TTS remains a fallback if the service does not return audio. For mobile QR-code access, serve the frontend over HTTPS before relying on microphone permissions outside localhost.
 
 ## Development Order
 
@@ -256,11 +282,11 @@ Recommended sequence:
 6. real phone integration
 ```
 
-Current project has an initial step 3 backend MVP and is ready to move into step 4 frontend dashboard work. Real WeCom delivery, voice integration, and gate control remain future adapters.
+Current project has an initial frontend/backend/agent/database path plus local Qwen-TTS speech generation. Real phone integration and gate control remain future adapters.
 
 ## One-Click Local Startup
 
-On Windows, start PostgreSQL, ai-agent, backend, and frontend together:
+On Windows, start PostgreSQL, ai-agent, TTS, backend, and frontend together:
 
 ```powershell
 .\scripts\start_all.bat
@@ -287,6 +313,7 @@ The script uses these local endpoints:
 ```text
 PostgreSQL  127.0.0.1:55432
 ai-agent    http://127.0.0.1:8001
+TTS         http://127.0.0.1:8002
 backend     http://127.0.0.1:3000
 frontend    http://127.0.0.1:5173
 ```

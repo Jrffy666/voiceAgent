@@ -1,14 +1,29 @@
 import type {
   AgentChatResponse,
+  AgentModelsResponse,
   BackendHealth,
   GuardNotification,
   RegistrationSearch,
   SessionDetail,
+  SwitchModelResponse,
   VisitorRegistration,
   VisitorSession,
 } from "./types";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+function resolveApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (configured) {
+    return configured;
+  }
+
+  if (window.location.port === "5173" && ["127.0.0.1", "localhost"].includes(window.location.hostname)) {
+    return `${window.location.protocol}//${window.location.hostname}:3000`;
+  }
+
+  return "";
+}
+
+const API_BASE_URL = resolveApiBaseUrl().replace(/\/$/, "");
 const API_KEY = import.meta.env.VITE_BACKEND_API_KEY ?? "";
 
 class ApiError extends Error {
@@ -52,6 +67,8 @@ export async function sendAgentMessage(input: {
   sessionId?: string | null;
   userMessage: string;
   maxNewTokens?: number;
+  includeSpeech?: boolean;
+  ttsSpeaker?: "Vivian" | "Uncle_Fu";
 }): Promise<AgentChatResponse> {
   return fetchJson<AgentChatResponse>("/api/chat", {
     method: "POST",
@@ -61,7 +78,25 @@ export async function sendAgentMessage(input: {
     body: JSON.stringify({
       session_id: input.sessionId || undefined,
       user_message: input.userMessage,
-      max_new_tokens: input.maxNewTokens ?? 128,
+      max_new_tokens: input.maxNewTokens ?? 384,
+      include_speech: input.includeSpeech || undefined,
+      tts_speaker: input.includeSpeech ? (input.ttsSpeaker ?? "Vivian") : undefined,
+    }),
+  });
+}
+
+export async function listAgentModels(): Promise<AgentModelsResponse> {
+  return fetchJson<AgentModelsResponse>("/api/models");
+}
+
+export async function switchAgentModel(modelId: string): Promise<SwitchModelResponse> {
+  return fetchJson<SwitchModelResponse>("/api/model", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+    },
+    body: JSON.stringify({
+      model_id: modelId,
     }),
   });
 }
