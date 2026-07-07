@@ -1,9 +1,29 @@
 import type { FastifyInstance } from "fastify";
 
-import type { Repository } from "../db/repository";
-import type { VisitorSessionRow } from "../types";
+import type {
+  ConversationTurnRow,
+  GuardNotificationRow,
+  VisitorFields,
+  VisitorRegistrationRow,
+  VisitorSessionRow,
+} from "../types";
 import { HttpError } from "../utils/httpError";
 import { parseJson } from "../utils/json";
+
+interface QueryRepository {
+  getSession(sessionId: string): Promise<VisitorSessionRow | null>;
+  getSessionFields(session: VisitorSessionRow): VisitorFields;
+  listSessions(limit?: number): Promise<VisitorSessionRow[]>;
+  listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]>;
+  getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null>;
+  listNotificationsBySession(sessionId: string): Promise<GuardNotificationRow[]>;
+  listRegistrations(options?: {
+    limit?: number;
+    plateNumber?: string;
+    phone?: string;
+  }): Promise<VisitorRegistrationRow[]>;
+  listNotifications(limit?: number): Promise<GuardNotificationRow[]>;
+}
 
 function parseLimit(value: unknown): number {
   if (value === undefined) {
@@ -27,14 +47,14 @@ function parseOptionalString(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function serializeSession(repository: Repository, session: VisitorSessionRow) {
+function serializeSession(repository: QueryRepository, session: VisitorSessionRow) {
   return {
     ...session,
     current_fields: repository.getSessionFields(session),
   };
 }
 
-export async function registerQueryRoutes(app: FastifyInstance, repository: Repository): Promise<void> {
+export async function registerQueryRoutes(app: FastifyInstance, repository: QueryRepository): Promise<void> {
   app.get("/api/sessions", async () => {
     return {
       sessions: (await repository.listSessions()).map((session) => serializeSession(repository, session)),

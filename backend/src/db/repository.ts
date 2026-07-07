@@ -156,7 +156,6 @@ export class Repository {
     sessionId: string;
     userMessage: string;
     agentReply: string;
-    intent?: string | null;
     fields: VisitorFields;
     missingFields: string[];
     fieldConfidence: Record<string, number>;
@@ -181,7 +180,6 @@ export class Repository {
         turn_index,
         user_message,
         agent_reply,
-        intent,
         fields_snapshot_json,
         missing_fields_json,
         field_confidence_json,
@@ -191,7 +189,7 @@ export class Repository {
         model_id,
         latency_ms
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       `,
       [
         turnId,
@@ -199,7 +197,6 @@ export class Repository {
         indexResult.rows[0]?.next_index ?? 1,
         input.userMessage,
         input.agentReply,
-        input.intent ?? null,
         stringifyJson(input.fields),
         stringifyJson(input.missingFields),
         stringifyJson(input.fieldConfidence),

@@ -1,7 +1,9 @@
 torch
-transformers
+transformers @ git+https://github.com/huggingface/transformers.git@main
 accelerate
 safetensors
 fastapi
 uvicorn
 pydantic
+pillow
+torchvision

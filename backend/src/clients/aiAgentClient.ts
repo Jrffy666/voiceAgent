@@ -1,4 +1,10 @@
-import type { AiAgentChatRequest, AiAgentChatResponse } from "../types";
+import type {
+  AiAgentChatRequest,
+  AiAgentChatResponse,
+  AiAgentModelInfo,
+  AiAgentModelsResponse,
+  AiAgentSwitchModelResponse,
+} from "../types";
 import { HttpError } from "../utils/httpError";
 
 export interface AiAgentHealth {
@@ -78,6 +84,55 @@ export class AiAgentClient {
     }
 
     return (await response.json()) as AiAgentChatResponse;
+  }
+
+  async listModels(): Promise<AiAgentModelsResponse> {
+    return this.fetchJson<AiAgentModelsResponse>("/models", "list AI Agent models");
+  }
+
+  async getCurrentModel(): Promise<AiAgentModelInfo> {
+    return this.fetchJson<AiAgentModelInfo>("/model", "get current AI Agent model");
+  }
+
+  async switchModel(modelId: string): Promise<AiAgentSwitchModelResponse> {
+    return this.fetchJson<AiAgentSwitchModelResponse>("/model", "switch AI Agent model", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body: JSON.stringify({
+        model_id: modelId,
+      }),
+      signal: AbortSignal.timeout(this.chatTimeoutMs),
+    });
+  }
+
+  private async fetchJson<T>(path: string, action: string, init: RequestInit = {}): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        signal: AbortSignal.timeout(5000),
+        ...init,
+      });
+    } catch (error) {
+      if (isTimeoutError(error)) {
+        throw new HttpError(504, `AI Agent ${action} timed out`);
+      }
+      throw new HttpError(502, `AI Agent ${action} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+
+    if (!response.ok) {
+      const body = await response.text();
+      if (response.status === 429) {
+        throw new HttpError(503, `AI Agent is busy: ${body}`);
+      }
+      if (response.status === 503) {
+        throw new HttpError(503, `AI Agent is unavailable: ${body}`);
+      }
+      throw new HttpError(502, `AI Agent ${action} failed: ${response.status} ${body}`);
+    }
+
+    return (await response.json()) as T;
   }
 }
 

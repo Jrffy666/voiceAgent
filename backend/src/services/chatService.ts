@@ -7,6 +7,7 @@ import {
   shouldCompleteRegistration,
 } from "../domain/visitorTurnPolicy";
 import type { NotificationSender } from "../adapters/notifications";
+import type { TtsSpeechResult } from "../clients/ttsClient";
 import type {
   AiAgentChatRequest,
   AiAgentChatResponse,
@@ -20,6 +21,20 @@ import type {
   VisitorSessionRow,
 } from "../types";
 import { HttpError } from "../utils/httpError";
+
+const FIELD_LABELS: Record<string, string> = {
+  plate_number: "车牌号",
+  target_company: "要访问的单位",
+  phone: "手机号",
+  visit_reason: "来访事由",
+};
+
+const FIELD_REPLY_KEYWORDS: Record<string, string[]> = {
+  plate_number: ["车牌", "牌照"],
+  target_company: ["单位", "公司", "访问", "拜访", "找哪", "去哪", "目标"],
+  phone: ["手机", "电话", "联系方式", "号码"],
+  visit_reason: ["事由", "原因", "什么事", "来做什么", "送货", "办事"],
+};
 
 function toAiAgentContextFields(fields: VisitorFields): AiAgentContextFields {
   return {
@@ -36,7 +51,6 @@ export interface ChatServiceResult {
   session_id: string;
   session_status: string;
   reply: string;
-  intent?: string | null;
   fields: VisitorFields;
   missing_fields: string[];
   is_complete: boolean;
@@ -49,10 +63,15 @@ export interface ChatServiceResult {
   latency_ms: number;
   model_id?: string | null;
   model_device?: string | null;
+  speech?: TtsSpeechResult | null;
 }
 
 export interface AiAgentLike {
   chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse>;
+}
+
+export interface TtsLike {
+  synthesize(input: { text: string; speaker?: string | null; instruct?: string | null }): Promise<TtsSpeechResult>;
 }
 
 export interface ChatRepository {
@@ -94,7 +113,6 @@ export interface ChatRepository {
     sessionId: string;
     userMessage: string;
     agentReply: string;
-    intent?: string | null;
     fields: VisitorFields;
     missingFields: string[];
     fieldConfidence: Record<string, number>;
@@ -113,6 +131,12 @@ export class ChatService {
     private readonly repository: ChatRepository,
     private readonly aiAgentClient: AiAgentLike,
     private readonly notificationSender: NotificationSender,
+    private readonly ttsClient?: TtsLike | null,
+    private readonly ttsOptions: { enabled: boolean; defaultSpeaker: string; defaultInstruct: string } = {
+      enabled: false,
+      defaultSpeaker: "Vivian",
+      defaultInstruct: "",
+    },
   ) {}
 
   async handleChat(body: ApiChatRequestBody): Promise<ChatServiceResult> {
@@ -121,13 +145,13 @@ export class ChatService {
       throw new HttpError(400, "`user_message` is required");
     }
 
-    if (body.session_id) {
-      return this.repository.withSessionLock(body.session_id, (repository) =>
-        this.handleChatWithRepository(repository, body, userMessage),
-      );
-    }
+    const result = body.session_id
+      ? await this.repository.withSessionLock(body.session_id, (repository) =>
+          this.handleChatWithRepository(repository, body, userMessage),
+        )
+      : await this.handleChatWithRepository(this.repository, body, userMessage);
 
-    return this.handleChatWithRepository(this.repository, body, userMessage);
+    return this.attachSpeech(result, body.include_speech === true, body.tts_speaker);
   }
 
   private async handleChatWithRepository(
@@ -161,6 +185,7 @@ export class ChatService {
     }
 
     const fieldsBeforeTurn = repository.getSessionFields(session);
+    const missingFieldsBeforeTurn = getMissingFields(fieldsBeforeTurn);
     const history = await repository.getRecentHistory(session.session_id);
 
     let aiResponse;
@@ -169,6 +194,7 @@ export class ChatService {
         user_message: userMessage,
         session_id: session.session_id,
         fields: toAiAgentContextFields(fieldsBeforeTurn),
+        missing_fields: missingFieldsBeforeTurn,
         history,
         max_new_tokens: body.max_new_tokens,
       });
@@ -177,7 +203,7 @@ export class ChatService {
       throw error;
     }
 
-    const correctionTarget = getCorrectionTarget(aiResponse.intent, aiResponse.correction_target, userMessage);
+    const correctionTarget = getCorrectionTarget(userMessage);
     const fieldsForValidation = clearField(fieldsBeforeTurn, correctionTarget);
     const validation = mergeValidatedFields(fieldsForValidation, [
       ...extractRuleCandidates(userMessage),
@@ -186,12 +212,22 @@ export class ChatService {
     const validatedFields = validation.fields;
     const missingFields = getMissingFields(validatedFields);
     const backendComplete = shouldCompleteRegistration({
-      intent: aiResponse.intent,
       fields: validatedFields,
-      acceptedFieldCount: Object.keys(validation.confidence).length,
     });
-    const backendNextAction = resolveVisitorNextAction(aiResponse.intent, backendComplete);
+    const backendNextAction = resolveVisitorNextAction({
+      userMessage,
+      correctionTarget,
+      complete: backendComplete,
+    });
     const sessionStatus = this.resolveNextStatus(backendNextAction, backendComplete);
+    const shouldCreateRegistration = backendNextAction === "send_guard_message";
+    const finalReply = this.resolveFinalReply({
+      aiReply: aiResponse.reply,
+      sessionId: session.session_id,
+      missingFields,
+      nextAction: backendNextAction,
+      history,
+    });
 
     const result = await repository.transaction(async (transactionRepository) => {
       let finalFields = validatedFields;
@@ -199,7 +235,7 @@ export class ChatService {
       let notification: GuardNotificationRow | null = null;
       let guardMessage: string | null = null;
 
-      if (backendComplete) {
+      if (shouldCreateRegistration) {
         const existingRegistration = await transactionRepository.getRegistrationBySession(session.session_id);
         const entryTime = existingRegistration?.entry_time ?? nowChinaTimeText();
         finalFields = withEntryTime(validatedFields, entryTime);
@@ -238,10 +274,9 @@ export class ChatService {
       await transactionRepository.insertConversationTurn({
         sessionId: session.session_id,
         userMessage,
-        agentReply: aiResponse.reply,
-        intent: aiResponse.intent,
+        agentReply: finalReply,
         fields: finalFields,
-        missingFields: backendComplete ? [] : missingFields,
+        missingFields: shouldCreateRegistration ? [] : missingFields,
         fieldConfidence: validation.confidence,
         rejectedFields: validation.rejected,
         nextAction: backendNextAction,
@@ -253,11 +288,10 @@ export class ChatService {
       return {
         session_id: session.session_id,
         session_status: sessionStatus,
-        reply: aiResponse.reply,
-        intent: aiResponse.intent,
+        reply: finalReply,
         fields: finalFields,
-        missing_fields: backendComplete ? [] : missingFields,
-        is_complete: backendComplete,
+        missing_fields: shouldCreateRegistration ? [] : missingFields,
+        is_complete: shouldCreateRegistration,
         next_action: backendNextAction,
         guard_message: guardMessage,
         registration,
@@ -285,6 +319,121 @@ export class ChatService {
     return result;
   }
 
+  private async attachSpeech(
+    result: ChatServiceResult,
+    includeSpeech: boolean,
+    speaker?: string | null,
+  ): Promise<ChatServiceResult> {
+    if (!includeSpeech || !this.ttsOptions.enabled || !this.ttsClient || !result.reply.trim()) {
+      return {
+        ...result,
+        speech: null,
+      };
+    }
+
+    try {
+      const speech = await this.ttsClient.synthesize({
+        text: result.reply,
+        speaker: speaker || this.ttsOptions.defaultSpeaker,
+        instruct: this.ttsOptions.defaultInstruct,
+      });
+      return {
+        ...result,
+        speech,
+      };
+    } catch (error) {
+      return {
+        ...result,
+        speech: {
+          ok: false,
+          provider: "qwen3-tts",
+          model_id: "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+          speaker: speaker || this.ttsOptions.defaultSpeaker,
+          language: "Chinese",
+          audio_url: "",
+          sample_rate: 0,
+          duration_sec: 0,
+          latency_ms: 0,
+          cached: false,
+          error: error instanceof Error ? error.message : "TTS synthesis failed",
+        },
+      };
+    }
+  }
+
+  private resolveFinalReply(input: {
+    aiReply: string;
+    sessionId: string;
+    missingFields: string[];
+    nextAction?: string | null;
+    history: ChatTurn[];
+  }): string {
+    if (input.nextAction !== "ask_missing_info" || input.missingFields.length === 0) {
+      return input.aiReply;
+    }
+    if (this.replyMentionsMissingFields(input.aiReply, input.missingFields) && !this.isRepeatedReply(input.aiReply, input.history)) {
+      return input.aiReply;
+    }
+    return this.buildMissingFieldsReply(input.sessionId, input.missingFields, input.history);
+  }
+
+  private replyMentionsMissingFields(reply: string, missingFields: string[]): boolean {
+    return missingFields.some((fieldName) =>
+      (FIELD_REPLY_KEYWORDS[fieldName] ?? [FIELD_LABELS[fieldName] ?? fieldName]).some((keyword) => reply.includes(keyword)),
+    );
+  }
+
+  private isRepeatedReply(reply: string, history: ChatTurn[]): boolean {
+    const normalizedReply = this.normalizeReply(reply);
+    if (!normalizedReply) {
+      return false;
+    }
+    const recentAssistantReplies = history
+      .filter((turn) => turn.role === "assistant")
+      .slice(-3)
+      .map((turn) => this.normalizeReply(turn.content));
+    return recentAssistantReplies.some((previousReply) => previousReply === normalizedReply);
+  }
+
+  private normalizeReply(reply: string): string {
+    return reply.replace(/\s+/g, "").replace(/[，。！？、,.!?]/g, "");
+  }
+
+  private buildMissingFieldsReply(sessionId: string, missingFields: string[], history: ChatTurn[]): string {
+    const missingText = this.formatMissingFields(missingFields);
+    const firstMissing = FIELD_LABELS[missingFields[0]] ?? missingFields[0] ?? "登记信息";
+    const templates = [
+      `可以的，我先帮您登记一下。还需要${missingText}，麻烦您补充一下。`,
+      `明白，进园区前我这边要把登记信息补齐。还差${missingText}，您说一下就行。`,
+      `好的，我给您登记。现在还缺${missingText}，方便报一下吗？`,
+      `收到。为了通知门岗确认，还需要${missingText}。`,
+      `可以进，但我得先把登记补完整。您先报一下${firstMissing}，后面我再核对其他信息。`,
+      `我明白您要进去，这边需要登记信息才能通知门岗。现在缺${missingText}。`,
+      `别急，我这边马上给您处理。还差${missingText}，您按顺序说也可以。`,
+      `好的，我不重复确认入园了。请直接告诉我${missingText}。`,
+    ];
+    return templates[this.stableIndex(`${sessionId}:${missingFields.join(",")}:${history.length}`, templates.length)];
+  }
+
+  private formatMissingFields(missingFields: string[]): string {
+    const labels = missingFields.map((fieldName) => FIELD_LABELS[fieldName] ?? fieldName);
+    if (labels.length <= 1) {
+      return labels[0] ?? "登记信息";
+    }
+    if (labels.length === 2) {
+      return `${labels[0]}和${labels[1]}`;
+    }
+    return `${labels.slice(0, -1).join("、")}和${labels[labels.length - 1]}`;
+  }
+
+  private stableIndex(seed: string, modulo: number): number {
+    let hash = 0;
+    for (const char of seed) {
+      hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    }
+    return hash % modulo;
+  }
+
   private async resolveSession(repository: ChatRepository, sessionId?: string) {
     if (!sessionId) {
       return repository.createSession();
@@ -298,11 +447,11 @@ export class ChatService {
   }
 
   private resolveNextStatus(nextAction: string | null | undefined, complete: boolean) {
-    if (complete) {
-      return "completed" as const;
-    }
     if (nextAction === "cancel_session") {
       return "cancelled" as const;
+    }
+    if (complete) {
+      return "completed" as const;
     }
     return "collecting" as const;
   }

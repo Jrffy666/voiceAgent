@@ -32,6 +32,7 @@ export interface AiAgentChatRequest {
   user_message: string;
   session_id: string;
   fields: AiAgentContextFields;
+  missing_fields: string[];
   history: ChatTurn[];
   max_new_tokens?: number;
 }
@@ -39,13 +40,34 @@ export interface AiAgentChatRequest {
 export interface AiAgentChatResponse {
   session_id: string;
   reply: string;
-  intent?: string | null;
-  correction_target?: string | null;
   fields: AiAgentCandidateFields;
   latency_ms: number;
   model_device: string;
   model_id: string;
   raw_model_output?: string | null;
+}
+
+export interface AiAgentModelInfo {
+  model_id: string;
+  path: string;
+  is_loaded: boolean;
+}
+
+export interface AiAgentModelsResponse {
+  current_model_id: string | null;
+  current_model_device: string | null;
+  models: AiAgentModelInfo[];
+}
+
+export interface AiAgentSwitchModelRequest {
+  model_id: string;
+}
+
+export interface AiAgentSwitchModelResponse {
+  status: string;
+  model_id: string;
+  model_device: string;
+  model_path: string;
 }
 
 export interface VisitorSessionRow {
@@ -68,7 +90,6 @@ export interface ConversationTurnRow {
   turn_index: number;
   user_message: string;
   agent_reply: string;
-  intent: string | null;
   fields_snapshot_json: string;
   missing_fields_json: string;
   field_confidence_json: string;
@@ -115,4 +136,6 @@ export interface ApiChatRequestBody {
   session_id?: string;
   user_message?: string;
   max_new_tokens?: number;
+  include_speech?: boolean;
+  tts_speaker?: "Vivian" | "Uncle_Fu";
 }

@@ -1,9 +1,9 @@
-import crypto from "node:crypto";
+﻿import crypto from "node:crypto";
 import http from "node:http";
 
 import type { NotificationSender } from "../adapters/notifications";
 import { AiAgentClient } from "../clients/aiAgentClient";
-import { ChatService, type ChatRepository } from "../services/chatService";
+import { ChatService, type ChatRepository, type TtsLike } from "../services/chatService";
 import { retryDueNotifications } from "../services/notificationRetryService";
 import type {
   AiAgentChatRequest,
@@ -24,7 +24,6 @@ class MockAiAgentClient {
     return {
       session_id: payload.session_id,
       reply: "好的，信息已登记，已通知门卫，请稍等放行。",
-      intent: "provide_info",
       fields: {
         visitor_name: null,
         plate_number: "沪A12345",
@@ -45,7 +44,6 @@ class InvalidFieldsAiAgentClient {
     return {
       session_id: payload.session_id,
       reply: "好的，信息已登记，已通知门卫，请稍等放行。",
-      intent: "provide_info",
       fields: {
         visitor_name: null,
         plate_number: "沪A12345",
@@ -66,7 +64,6 @@ class RuleCandidateAiAgentClient {
     return {
       session_id: payload.session_id,
       reply: "好的，信息已登记，已通知门卫，请稍等放行。",
-      intent: "provide_info",
       fields: {},
       latency_ms: 12,
       model_device: "mock",
@@ -81,8 +78,6 @@ class CorrectionAiAgentClient {
     return {
       session_id: payload.session_id,
       reply: "好的，我帮您把手机号改一下。",
-      intent: "correction",
-      correction_target: "phone",
       fields: {
         phone: "13900001234",
       },
@@ -101,7 +96,6 @@ class SlowFieldAiAgentClient {
       return {
         session_id: payload.session_id,
         reply: "手机号已记录。",
-        intent: "provide_info",
         fields: {
           phone: "13800001234",
         },
@@ -115,7 +109,6 @@ class SlowFieldAiAgentClient {
     return {
       session_id: payload.session_id,
       reply: "好的，信息已登记，已通知门卫，请稍等放行。",
-      intent: "provide_info",
       fields: {
         plate_number: "沪A12345",
         target_company: "蓝色鲸鱼科技",
@@ -158,6 +151,24 @@ class SuccessfulWecomNotificationSender implements NotificationSender {
     return {
       status: "sent" as const,
       sentAt: "2026-06-24 16:01:00",
+    };
+  }
+}
+
+class MockTtsClient implements TtsLike {
+  async synthesize(input: { text: string; speaker?: string | null; instruct?: string | null }) {
+    return {
+      ok: true,
+      provider: "qwen3-tts",
+      model_id: "mock-tts",
+      speaker: input.speaker || "Vivian",
+      language: "Chinese",
+      audio_url: "http://127.0.0.1:8002/media/tts/mock.wav",
+      filename: "mock.wav",
+      sample_rate: 24000,
+      duration_sec: 1.25,
+      latency_ms: 10,
+      cached: false,
     };
   }
 }
@@ -362,7 +373,6 @@ class MemoryRepository implements ChatRepository {
     sessionId: string;
     userMessage: string;
     agentReply: string;
-    intent?: string | null;
     fields: VisitorFields;
     missingFields: string[];
     fieldConfidence: Record<string, number>;
@@ -379,7 +389,6 @@ class MemoryRepository implements ChatRepository {
       turn_index: turns.length + 1,
       user_message: input.userMessage,
       agent_reply: input.agentReply,
-      intent: input.intent ?? null,
       fields_snapshot_json: stringifyJson(input.fields),
       missing_fields_json: stringifyJson(input.missingFields),
       field_confidence_json: stringifyJson(input.fieldConfidence),
@@ -421,6 +430,7 @@ async function runAiAgentTimeoutCheck(): Promise<void> {
         session_id: "33333333-3333-4333-8333-333333333333",
         user_message: "hello",
         fields: {},
+        missing_fields: [],
         history: [],
       });
       throw new Error("AI Agent timeout check unexpectedly succeeded");
@@ -467,6 +477,23 @@ async function main(): Promise<void> {
   }
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(result.fields.entry_time)) {
     throw new Error(`Unexpected China time format: ${result.fields.entry_time}`);
+  }
+
+  const ttsRepository = new MemoryRepository();
+  const ttsService = new ChatService(
+    ttsRepository,
+    new MockAiAgentClient(),
+    new MockNotificationSender(),
+    new MockTtsClient(),
+    {
+      enabled: true,
+      defaultSpeaker: "Vivian",
+      defaultInstruct: "clear visitor registration voice",
+    },
+  );
+  const ttsResult = await ttsService.handleChat({ user_message: "tts smoke", include_speech: true });
+  if (!ttsResult.speech?.ok || !ttsResult.speech.audio_url.endsWith("/mock.wav")) {
+    throw new Error(`TTS speech was not attached to chat response: ${JSON.stringify(ttsResult.speech)}`);
   }
 
   const concurrentRepository = new MemoryRepository();
@@ -634,3 +661,6 @@ main().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
+
+

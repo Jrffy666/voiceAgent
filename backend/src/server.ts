@@ -3,10 +3,13 @@ import Fastify from "fastify";
 
 import { createNotificationSender } from "./adapters/notifications";
 import { AiAgentClient } from "./clients/aiAgentClient";
+import { TtsClient } from "./clients/ttsClient";
 import { config } from "./config";
 import { AppDatabase } from "./db/database";
+import { MemoryRepository } from "./db/memoryRepository";
 import { Repository } from "./db/repository";
 import { registerChatRoutes } from "./routes/chatRoutes";
+import { registerModelRoutes } from "./routes/modelRoutes";
 import { registerQueryRoutes } from "./routes/queryRoutes";
 import { corsOrigin, registerSecurity } from "./security";
 import { ChatService } from "./services/chatService";
@@ -14,11 +17,20 @@ import { retryDueNotifications } from "./services/notificationRetryService";
 import { HttpError } from "./utils/httpError";
 
 export function buildServer() {
-  const database = new AppDatabase(config.databaseUrl, config.schemaPath, config.databaseTimezone);
-  const repository = new Repository(database);
+  const useMemoryPersistence = config.persistenceMode === "memory";
+  const database = useMemoryPersistence ? null : new AppDatabase(config.databaseUrl, config.schemaPath, config.databaseTimezone);
+  const postgresRepository = database ? new Repository(database) : null;
+  const repository = postgresRepository ?? new MemoryRepository();
   const aiAgentClient = new AiAgentClient(config.aiAgentUrl, config.aiAgentChatTimeoutMs);
+  const ttsClient = config.ttsEnabled
+    ? new TtsClient(config.ttsServiceUrl, config.ttsRequestTimeoutMs, config.ttsDefaultSpeaker)
+    : null;
   const notificationSender = createNotificationSender();
-  const chatService = new ChatService(repository, aiAgentClient, notificationSender);
+  const chatService = new ChatService(repository, aiAgentClient, notificationSender, ttsClient, {
+    enabled: config.ttsEnabled,
+    defaultSpeaker: config.ttsDefaultSpeaker,
+    defaultInstruct: config.ttsDefaultInstruct,
+  });
   let notificationRetryInterval: NodeJS.Timeout | null = null;
   let notificationRetryStartupTimer: NodeJS.Timeout | null = null;
 
@@ -39,23 +51,45 @@ export function buildServer() {
   });
 
   async function readiness() {
-    const [databaseHealth, aiAgentHealth] = await Promise.all([database.checkReadiness(), aiAgentClient.health()]);
+    const [databaseHealth, aiAgentHealth, ttsHealth] = await Promise.all([
+      database
+        ? database.checkReadiness()
+        : Promise.resolve({
+            ok: true,
+            timezone: config.databaseTimezone,
+            schema_ready: true,
+            missing: [],
+            error: undefined,
+          }),
+      aiAgentClient.health(),
+      ttsClient
+        ? ttsClient.health()
+        : Promise.resolve({
+            ok: false,
+            status: "disabled",
+          }),
+    ]);
     const ready = databaseHealth.ok && aiAgentHealth.ok;
     return {
       status: ready ? "ok" : "not_ready",
       dependencies: {
         database: {
-          type: "postgresql",
+          type: useMemoryPersistence ? "memory" : "postgresql",
           timezone: databaseHealth.timezone,
           schema_ready: databaseHealth.schema_ready,
           missing: databaseHealth.missing,
           error: databaseHealth.error,
         },
         ai_agent: aiAgentHealth,
+        tts: ttsHealth,
       },
       config: {
         ai_agent_url: config.aiAgentUrl,
+        tts_enabled: config.ttsEnabled,
+        tts_service_url: config.ttsServiceUrl,
+        tts_default_speaker: config.ttsDefaultSpeaker,
         database_timezone: config.databaseTimezone,
+        persistence_mode: config.persistenceMode,
         notification_channel: config.notificationChannel,
         notification_retry_interval_ms: config.notificationRetryIntervalMs,
       },
@@ -80,6 +114,7 @@ export function buildServer() {
 
   app.register(async (instance) => {
     await registerChatRoutes(instance, chatService);
+    await registerModelRoutes(instance, aiAgentClient);
     await registerQueryRoutes(instance, repository);
   });
 
@@ -102,9 +137,12 @@ export function buildServer() {
   });
 
   async function retryNotifications() {
+    if (!postgresRepository) {
+      return;
+    }
     try {
       await retryDueNotifications({
-        repository,
+        repository: postgresRepository,
         notificationSender,
         limit: config.notificationRetryBatchSize,
         retryDelaySeconds: config.notificationRetryDelaySeconds,
@@ -121,7 +159,7 @@ export function buildServer() {
   }
 
   app.addHook("onReady", async () => {
-    if (config.notificationRetryIntervalMs <= 0) {
+    if (!postgresRepository || config.notificationRetryIntervalMs <= 0) {
       return;
     }
     notificationRetryInterval = setInterval(() => {
@@ -142,7 +180,7 @@ export function buildServer() {
     if (notificationRetryStartupTimer) {
       clearTimeout(notificationRetryStartupTimer);
     }
-    await database.close();
+    await database?.close();
   });
 
   return app;

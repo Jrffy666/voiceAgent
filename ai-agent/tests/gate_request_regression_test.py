@@ -1,4 +1,4 @@
-import json
+﻿import json
 import urllib.request
 
 
@@ -51,8 +51,6 @@ def main() -> None:
             json.dumps(
                 {
                     "reply": response["reply"],
-                    "intent": response.get("intent"),
-                    "correction_target": response.get("correction_target"),
                     "fields": response["fields"],
                 },
                 ensure_ascii=False,
@@ -84,3 +82,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

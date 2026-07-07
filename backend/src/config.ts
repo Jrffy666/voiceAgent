@@ -58,15 +58,31 @@ function parseList(value: string | undefined, fallback: string[]): string[] {
     .filter(Boolean);
 }
 
+function parseBoolean(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined) {
+    return fallback;
+  }
+  return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
 const nodeEnv = process.env.NODE_ENV ?? "development";
 const authMode = process.env.AUTH_MODE ?? (nodeEnv === "production" ? "api_key" : "dev");
+const persistenceMode = process.env.PERSISTENCE_MODE ?? process.env.STORAGE_MODE ?? "postgres";
 
 export const config = {
   nodeEnv,
+  persistenceMode,
   host: process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
   aiAgentUrl: process.env.AI_AGENT_URL ?? "http://127.0.0.1:8001",
   aiAgentChatTimeoutMs: Number(process.env.AI_AGENT_CHAT_TIMEOUT_MS ?? 180000),
+  ttsEnabled: parseBoolean(process.env.TTS_ENABLED, true),
+  ttsServiceUrl: process.env.TTS_SERVICE_URL ?? "http://127.0.0.1:8002",
+  ttsRequestTimeoutMs: Number(process.env.TTS_REQUEST_TIMEOUT_MS ?? 180000),
+  ttsDefaultSpeaker: process.env.TTS_DEFAULT_SPEAKER ?? "Vivian",
+  ttsDefaultInstruct:
+    process.env.TTS_DEFAULT_INSTRUCT ??
+    "用标准普通话、自然、礼貌、清晰、适合电话门岗登记的语气说。",
   databaseUrl:
     process.env.DATABASE_URL ??
     process.env.POSTGRES_URL ??

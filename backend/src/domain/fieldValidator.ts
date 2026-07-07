@@ -279,9 +279,6 @@ export function validateCompany(value: string): [string | null, string | null] {
   if (textLength(company) < 2 || textLength(company) > 30) {
     return [null, "来访单位长度不可信"];
   }
-  if (textLength(company) <= 4 && !COMPANY_SUFFIXES.some((suffix) => company.includes(suffix))) {
-    return [null, "来访单位过短且缺少单位特征"];
-  }
   return [company, null];
 }
 
@@ -443,7 +440,7 @@ export function mergeValidatedFields(current: VisitorFields, candidates: FieldCa
   const rejected: Record<string, string> = {};
 
   for (const candidate of [...candidates].sort((a, b) => b.confidence - a.confidence)) {
-    if (values[candidate.fieldName]) {
+    if ((confidence[candidate.fieldName] ?? -1) >= candidate.confidence) {
       continue;
     }
 

@@ -20,7 +20,14 @@ const chatBodySchema = {
     max_new_tokens: {
       type: "integer",
       minimum: 32,
-      maximum: 512,
+      maximum: 768,
+    },
+    include_speech: {
+      type: "boolean",
+    },
+    tts_speaker: {
+      type: "string",
+      enum: ["Vivian", "Uncle_Fu"],
     },
   },
 } as const;

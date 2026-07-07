@@ -41,6 +41,15 @@ async function runDevModeChecks(): Promise<void> {
       throw new Error(`Too-long user_message should return 400, got ${tooLong.statusCode}`);
     }
 
+    const missingModelId = await app.inject({
+      method: "POST",
+      url: "/api/model",
+      payload: {},
+    });
+    if (missingModelId.statusCode !== 400) {
+      throw new Error(`Missing model_id should return 400, got ${missingModelId.statusCode}`);
+    }
+
     const allowedCors = await app.inject({
       method: "OPTIONS",
       url: "/api/chat",

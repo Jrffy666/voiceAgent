@@ -7,7 +7,7 @@ from threading import Lock
 
 import torch
 from fastapi import FastAPI, HTTPException
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
 from voice_agent.agent.visitor_agent import build_agent_prompt, run_agent_turn
 from voice_agent.schemas import (
@@ -68,6 +68,15 @@ def unload_current_model() -> None:
         torch.cuda.ipc_collect()
 
 
+def select_model_loader(model_config):
+    architectures = getattr(model_config, "architectures", []) or []
+    if getattr(model_config, "vision_config", None) is not None or any(
+        "ForConditionalGeneration" in architecture for architecture in architectures
+    ):
+        return AutoModelForImageTextToText
+    return AutoModelForCausalLM
+
+
 def load_model(model_id: str) -> None:
     global tokenizer, model, model_device, current_model_id, current_model_path
 
@@ -75,16 +84,22 @@ def load_model(model_id: str) -> None:
     if not model_path.exists():
         raise FileNotFoundError(f"Model directory not found: {model_path}")
 
-    unload_current_model()
-
-    tokenizer = AutoTokenizer.from_pretrained(
+    next_tokenizer = AutoTokenizer.from_pretrained(
         str(model_path),
         local_files_only=True,
         trust_remote_code=True,
     )
+    model_config = AutoConfig.from_pretrained(
+        str(model_path),
+        local_files_only=True,
+        trust_remote_code=True,
+    )
+    model_loader = select_model_loader(model_config)
+
+    unload_current_model()
 
     if torch.cuda.is_available():
-        model = AutoModelForCausalLM.from_pretrained(
+        next_model = model_loader.from_pretrained(
             str(model_path),
             dtype="auto",
             device_map="auto",
@@ -92,14 +107,16 @@ def load_model(model_id: str) -> None:
             trust_remote_code=True,
         )
     else:
-        model = AutoModelForCausalLM.from_pretrained(
+        next_model = model_loader.from_pretrained(
             str(model_path),
             dtype=torch.float32,
             local_files_only=True,
             trust_remote_code=True,
         )
-        model.to("cpu")
+        next_model.to("cpu")
 
+    tokenizer = next_tokenizer
+    model = next_model
     model.eval()
     model_device = str(next(model.parameters()).device)
     current_model_id = model_id
@@ -166,7 +183,13 @@ def switch_model(request: SwitchModelRequest) -> SwitchModelResponse:
                 model_path=str(current_model_path),
             )
 
-        load_model(request.model_id)
+        try:
+            load_model(request.model_id)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Model '{request.model_id}' is not supported by the current Transformers runtime: {error}",
+            ) from error
         return SwitchModelResponse(
             status="loaded",
             model_id=current_model_id or request.model_id,
@@ -177,7 +200,7 @@ def switch_model(request: SwitchModelRequest) -> SwitchModelResponse:
         model_lock.release()
 
 
-@app.post("/chat", response_model=AiAgentChatResponse)
+@app.post("/chat", response_model=AiAgentChatResponse, response_model_exclude_none=True)
 def chat(request: AiAgentChatRequest) -> AiAgentChatResponse:
     if not model_lock.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="Model is busy; retry later")
@@ -196,7 +219,7 @@ def chat(request: AiAgentChatRequest) -> AiAgentChatResponse:
         )
         inputs = tokenizer([text], return_tensors="pt").to(model.device)
 
-        generation_tokens = min(request.max_new_tokens, 192)
+        generation_tokens = min(request.max_new_tokens, 768)
 
         with torch.no_grad():
             outputs = model.generate(
@@ -221,8 +244,6 @@ def chat(request: AiAgentChatRequest) -> AiAgentChatResponse:
     return AiAgentChatResponse(
         session_id=session_id,
         reply=agent_result.reply,
-        intent=agent_result.intent,
-        correction_target=agent_result.correction_target,
         fields=agent_result.fields,
         latency_ms=latency_ms,
         model_device=loaded_model_device,

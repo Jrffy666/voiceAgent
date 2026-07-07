@@ -66,7 +66,6 @@ cuda:0
 Available local model IDs:
 
 ```text
-qwen2.5-1.5b-instruct
 qwen3.5-0.8b
 qwen3.5-2b
 qwen3.5-4b
@@ -127,6 +126,49 @@ raw_model_output
 ```
 
 Business fields such as `missing_fields`, `is_complete`, `next_action`, `field_confidence`, `rejected_fields`, `guard_message`, and `entry_time` are produced by the TypeScript backend, not by ai-agent.
+
+## Terminal Chat CLI
+
+For model testing through the backend:
+
+```powershell
+.\ai-agent\scripts\agent_cli.bat
+```
+
+Useful commands inside the CLI:
+
+```text
+/models
+/model current
+/model qwen3.5-2b
+/new
+/session
+/help
+/exit
+```
+
+Any other input is sent as a chat message to backend `POST /api/chat`.
+
+To bypass the backend and call ai-agent directly:
+
+```powershell
+.\ai-agent\scripts\agent_cli.bat --direct-agent
+```
+
+### Simple LLM check CLI
+
+Use this when you only want to verify local LLM runs:
+
+```powershell
+.\ai-agent\scripts\check_llm_cli.bat
+```
+
+Then enter text to chat. Commands:
+
+- `/model <model_id>`: switch between `qwen3.5-0.8b`, `qwen3.5-2b`, `qwen3.5-4b`
+- `/exit`: quit
+
+The CLI prints `reply` and `latency_ms` so you can quickly check each model is responding.
 
 ## Tests
 
