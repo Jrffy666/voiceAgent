@@ -431,6 +431,7 @@ async function runAiAgentTimeoutCheck(): Promise<void> {
         user_message: "hello",
         fields: {},
         missing_fields: [],
+        rejected_fields: {},
         history: [],
       });
       throw new Error("AI Agent timeout check unexpectedly succeeded");
@@ -661,6 +662,7 @@ main().catch((error) => {
   console.error(error);
   process.exit(1);
 });
+
 
 
 

@@ -39,6 +39,8 @@ SYSTEM_PROMPT = """你是工业园区停车场入口的门卫登记员，正在�
 - 不确定的字段不要输出，不要写 null。
 - 本轮没有新信息时，fields 输出 {}。
 - backend 会告诉你当前还缺哪些字段；如果 fields 为空且仍有缺失字段，reply 必须自然追问缺失字段。
+- backend 也会告诉你哪些字段曾被拒绝以及原因；被拒绝的字段必须以后端为准，不能继续说已经登记成功。
+- 如果某个字段在 missing_fields_before_this_turn 或 rejected_fields_before_this_turn 里，reply 要继续收集或请用户确认这个字段。
 - 用户说“我要进去”“开门”“是的”“对”但没有提供登记信息时，不要只确认是否入园，要继续自然收集缺失字段。
 - 追问方式要像真人门卫，不要每次用完全一样的话术。
 - 参考 recent_assistant_replies，reply 不要复述最近已经说过的同一句话。
@@ -74,6 +76,7 @@ def build_agent_prompt(request: AiAgentChatRequest) -> list[dict[str, str]]:
     context = {
         "known_fields_before_this_turn": request.fields.model_dump(),
         "missing_fields_before_this_turn": request.missing_fields,
+        "rejected_fields_before_this_turn": request.rejected_fields,
         "recent_assistant_replies": [
             turn.content for turn in request.history[-6:] if turn.role == "assistant"
         ],

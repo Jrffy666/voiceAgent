@@ -20,6 +20,7 @@ def test_prompt_keeps_backend_state_context_without_business_outputs() -> None:
 
     assert "known_fields_before_this_turn" in latest_prompt
     assert "missing_fields_before_this_turn" in latest_prompt
+    assert "rejected_fields_before_this_turn" in latest_prompt
     assert "reply" in system_prompt
     assert "fields" in system_prompt
     assert "next_action" not in latest_prompt

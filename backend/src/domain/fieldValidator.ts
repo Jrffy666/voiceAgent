@@ -135,7 +135,11 @@ export function normalizePlate(value: string): string {
 }
 
 function looksLikeOverseasPlate(plate: string): boolean {
-  return /^[A-Z0-9][A-Z0-9-]{2,14}$/u.test(plate) && /[A-Z]/u.test(plate) && /\d/u.test(plate);
+  return (
+    /^[A-Z0-9][A-Z0-9-]{2,14}$/u.test(plate) &&
+    (/[A-Z]/u.test(plate) || /^\d{3,10}$/u.test(plate)) &&
+    /\d/u.test(plate)
+  );
 }
 
 function validatePlateDetailed(value: string, plateRegionHint?: PlateRegionType): [PlateValidation | null, string | null] {
@@ -365,6 +369,10 @@ export function extractRuleCandidates(userMessage: string): FieldCandidate[] {
 
   for (const match of upperMessage.matchAll(/[\u4e00-\u9fff][A-Z][A-Z0-9]{5,6}/gu)) {
     addCandidate(candidates, "plate_number", match[0], 0.98, "rule:plate_pattern");
+  }
+
+  for (const match of upperMessage.matchAll(/(?:车牌|牌照|车牌号)\s*(?:是|为|:|：)?\s*([A-Z0-9][A-Z0-9-]{2,14})/gu)) {
+    addCandidate(candidates, "plate_number", match[1], 0.9, "rule:keyword_overseas_plate", "overseas");
   }
 
   extractKeywordPlateCandidates(candidates, upperMessage, HK_MO_TW_PLATE_KEYWORDS, "rule:hk_mo_tw_keyword_plate", 0.87, "hk_mo_tw");

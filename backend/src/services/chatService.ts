@@ -36,6 +36,8 @@ const FIELD_REPLY_KEYWORDS: Record<string, string[]> = {
   visit_reason: ["事由", "原因", "什么事", "来做什么", "送货", "办事"],
 };
 
+const REJECTED_FIELD_REASON_PATTERN = /^([^:]+):\s*(.+)$/;
+
 function toAiAgentContextFields(fields: VisitorFields): AiAgentContextFields {
   return {
     visitor_name: fields.visitor_name ?? null,
@@ -45,6 +47,27 @@ function toAiAgentContextFields(fields: VisitorFields): AiAgentContextFields {
     visit_reason: fields.visit_reason ?? null,
     entry_time: fields.entry_time ?? null,
   };
+}
+
+function parseRejectedFields(value: string | null | undefined): Record<string, string> {
+  if (!value) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const [key, fieldValue] of Object.entries(parsed)) {
+      if (typeof fieldValue === "string") {
+        result[key] = fieldValue;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }
 
 export interface ChatServiceResult {
@@ -122,6 +145,7 @@ export interface ChatRepository {
     modelId?: string | null;
     latencyMs?: number | null;
   }): Promise<ConversationTurnRow>;
+  listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]>;
   transaction<T>(callback: (repository: ChatRepository) => Promise<T>): Promise<T>;
   withSessionLock<T>(sessionId: string, callback: (repository: ChatRepository) => Promise<T>): Promise<T>;
 }
@@ -187,6 +211,7 @@ export class ChatService {
     const fieldsBeforeTurn = repository.getSessionFields(session);
     const missingFieldsBeforeTurn = getMissingFields(fieldsBeforeTurn);
     const history = await repository.getRecentHistory(session.session_id);
+    const rejectedFieldsBeforeTurn = await this.getLatestRejectedFields(repository, session.session_id);
 
     let aiResponse;
     try {
@@ -195,6 +220,7 @@ export class ChatService {
         session_id: session.session_id,
         fields: toAiAgentContextFields(fieldsBeforeTurn),
         missing_fields: missingFieldsBeforeTurn,
+        rejected_fields: rejectedFieldsBeforeTurn,
         history,
         max_new_tokens: body.max_new_tokens,
       });
@@ -225,6 +251,7 @@ export class ChatService {
       aiReply: aiResponse.reply,
       sessionId: session.session_id,
       missingFields,
+      rejectedFields: validation.rejected,
       nextAction: backendNextAction,
       history,
     });
@@ -365,9 +392,14 @@ export class ChatService {
     aiReply: string;
     sessionId: string;
     missingFields: string[];
+    rejectedFields: Record<string, string>;
     nextAction?: string | null;
     history: ChatTurn[];
   }): string {
+    const rejectedReply = this.buildRejectedFieldsReply(input.sessionId, input.rejectedFields, input.history);
+    if (rejectedReply) {
+      return rejectedReply;
+    }
     if (input.nextAction !== "ask_missing_info" || input.missingFields.length === 0) {
       return input.aiReply;
     }
@@ -415,6 +447,27 @@ export class ChatService {
     return templates[this.stableIndex(`${sessionId}:${missingFields.join(",")}:${history.length}`, templates.length)];
   }
 
+  private buildRejectedFieldsReply(sessionId: string, rejectedFields: Record<string, string>, history: ChatTurn[]): string | null {
+    const entries = Object.entries(rejectedFields);
+    if (entries.length === 0) {
+      return null;
+    }
+
+    const [fieldName, rawReason] = entries[0];
+    const label = FIELD_LABELS[fieldName] ?? fieldName;
+    const match = rawReason.match(REJECTED_FIELD_REASON_PATTERN);
+    const rejectedValue = match?.[1] ?? "";
+    const reason = match?.[2] ?? rawReason;
+    const valueText = rejectedValue ? `“${rejectedValue}”` : "这个信息";
+    const templates = [
+      `${label}${valueText}我这边没确认通过，原因是${reason}。麻烦您再核对一下完整信息。`,
+      `刚才的${label}${valueText}不太可信，系统提示：${reason}。您方便重新报一下吗？`,
+      `我先不按${valueText}登记${label}，因为${reason}。请您再说一遍准确的${label}。`,
+      `${label}这里需要再确认一下，${valueText}的校验结果是：${reason}。`,
+    ];
+    return templates[this.stableIndex(`${sessionId}:${fieldName}:${rawReason}:${history.length}`, templates.length)];
+  }
+
   private formatMissingFields(missingFields: string[]): string {
     const labels = missingFields.map((fieldName) => FIELD_LABELS[fieldName] ?? fieldName);
     if (labels.length <= 1) {
@@ -432,6 +485,11 @@ export class ChatService {
       hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
     }
     return hash % modulo;
+  }
+
+  private async getLatestRejectedFields(repository: ChatRepository, sessionId: string): Promise<Record<string, string>> {
+    const turns = await repository.listConversationTurns(sessionId);
+    return parseRejectedFields(turns.at(-1)?.rejected_fields_json);
   }
 
   private async resolveSession(repository: ChatRepository, sessionId?: string) {

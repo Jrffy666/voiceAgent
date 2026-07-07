@@ -27,6 +27,7 @@ class AiAgentChatRequest(BaseModel):
     session_id: str | None = None
     fields: VisitorContextFields = Field(default_factory=VisitorContextFields)
     missing_fields: list[str] = Field(default_factory=list)
+    rejected_fields: dict[str, str] = Field(default_factory=dict)
     history: list[ChatTurn] = Field(default_factory=list)
     max_new_tokens: int = Field(default=384, ge=32, le=768)
 

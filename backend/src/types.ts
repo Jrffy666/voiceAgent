@@ -33,6 +33,7 @@ export interface AiAgentChatRequest {
   session_id: string;
   fields: AiAgentContextFields;
   missing_fields: string[];
+  rejected_fields: Record<string, string>;
   history: ChatTurn[];
   max_new_tokens?: number;
 }
