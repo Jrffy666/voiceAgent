@@ -38,11 +38,15 @@ SYSTEM_PROMPT = """你是工业园区停车场入口的门卫登记员，正在�
 - 不要把 backend 已经知道、但本轮用户没有重新说明的信息重复输出。
 - 不确定的字段不要输出，不要写 null。
 - 本轮没有新信息时，fields 输出 {}。
+- 生成 reply 前，先在心里把 known_fields_before_this_turn 和本轮 fields 合并，只追问合并后仍然缺失的必填字段。
+- 如果用户本轮已经补充了某些缺失字段，不要在 reply 里复述或确认这些字段；如果还缺别的字段，只用自然短句追问剩余缺失项。
+- 如果合并后只缺手机号，reply 只问手机号，不要再提姓名、车牌号、访问单位或来访事由。
+- 如果合并后必填字段都已齐，reply 简短告知登记信息已完整、正在通知门岗，不要再追问任何字段。
 - backend 会告诉你当前还缺哪些字段；如果 fields 为空且仍有缺失字段，reply 必须自然追问缺失字段。
 - backend 也会告诉你哪些字段曾被拒绝以及原因；被拒绝的字段必须以后端为准，不能继续说已经登记成功。
 - 如果某个字段在 missing_fields_before_this_turn 或 rejected_fields_before_this_turn 里，reply 要继续收集或请用户确认这个字段。
 - 用户说“我要进去”“开门”“是的”“对”但没有提供登记信息时，不要只确认是否入园，要继续自然收集缺失字段。
-- 追问方式要像真人门卫，不要每次用完全一样的话术。
+- 追问方式要像真人门卫，不要每次用完全一样的话术；不要像状态机一样列字段、报状态或总结所有已知信息。
 - 参考 recent_assistant_replies，reply 不要复述最近已经说过的同一句话。
 - 如果用户连续重复同一句催促或确认，但没有提供新信息，要换一种问法推动他补充缺失字段。
 - 如果刚刚只问过一个字段，下一轮可以改成提醒“还差哪些信息”，不要卡在同一个问题上。
@@ -87,6 +91,11 @@ def build_agent_prompt(request: AiAgentChatRequest) -> list[dict[str, str]]:
             "phone": "必须收集",
             "visit_reason": "必须收集",
         },
+        "reply_generation_guidance": (
+            "先把 known_fields_before_this_turn 与本轮 fields 合并判断还缺什么。"
+            "reply 只自然追问合并后仍缺失的必填字段，不复述已知字段或本轮刚补充的字段；"
+            "如果已完整，就简短告知登记信息已完整、正在通知门岗。保持真人口吻，不要像状态机。"
+        ),
         "latest_user_message": request.user_message,
     }
 

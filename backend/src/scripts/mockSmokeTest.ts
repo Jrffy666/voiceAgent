@@ -73,6 +73,34 @@ class RuleCandidateAiAgentClient {
   }
 }
 
+class StaleQuestionAiAgentClient {
+  async chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse> {
+    return {
+      session_id: payload.session_id,
+      reply: "好的，请问您这次送货是送到哪个公司的仓库呢？",
+      fields: {},
+      latency_ms: 12,
+      model_device: "mock",
+      model_id: "mock",
+      raw_model_output: "{}",
+    };
+  }
+}
+
+class RepeatingMissingPhoneAiAgentClient {
+  async chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse> {
+    return {
+      session_id: payload.session_id,
+      reply: "好的，李师傅，那您来他山科技送货，车牌是沪 B900733，麻烦您报个手机号和具体事由，我登记一下。",
+      fields: {},
+      latency_ms: 12,
+      model_device: "mock",
+      model_id: "mock",
+      raw_model_output: "{}",
+    };
+  }
+}
+
 class CorrectionAiAgentClient {
   async chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse> {
     return {
@@ -404,6 +432,10 @@ class MemoryRepository implements ChatRepository {
     return turn;
   }
 
+  async listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]> {
+    return [...(this.turns.get(sessionId) ?? [])];
+  }
+
   async transaction<T>(callback: (repository: ChatRepository) => Promise<T>): Promise<T> {
     return callback(this);
   }
@@ -549,6 +581,33 @@ async function main(): Promise<void> {
     throw new Error(`Backend rule extraction failed: ${JSON.stringify(ruleResult)}`);
   }
 
+  const missingPhoneRepository = new MemoryRepository();
+  const missingPhoneService = new ChatService(
+    missingPhoneRepository,
+    new RepeatingMissingPhoneAiAgentClient(),
+    new MockNotificationSender(),
+  );
+  const missingPhoneResult = await missingPhoneService.handleChat({
+    user_message: "我来他山科技送货的，我是李师傅，沪B900733",
+  });
+  if (
+    missingPhoneResult.session_status !== "collecting" ||
+    missingPhoneResult.is_complete ||
+    missingPhoneResult.missing_fields.length !== 1 ||
+    missingPhoneResult.missing_fields[0] !== "phone" ||
+    missingPhoneResult.fields.visitor_name !== "李师傅" ||
+    missingPhoneResult.fields.plate_number !== "沪B900733" ||
+    missingPhoneResult.fields.target_company !== "他山科技" ||
+    missingPhoneResult.fields.visit_reason !== "送货" ||
+    !missingPhoneResult.reply.includes("手机号") ||
+    missingPhoneResult.reply.includes("车牌") ||
+    missingPhoneResult.reply.includes("具体事由") ||
+    missingPhoneResult.reply.includes("他山科技") ||
+    missingPhoneResult.reply.includes("李师傅")
+  ) {
+    throw new Error(`Backend did not keep missing-field reply focused: ${JSON.stringify(missingPhoneResult)}`);
+  }
+
   const runRuleScenario = async (userMessage: string) => {
     const scenarioRepository = new MemoryRepository();
     const scenarioService = new ChatService(scenarioRepository, new RuleCandidateAiAgentClient(), new MockNotificationSender());
@@ -572,6 +631,37 @@ async function main(): Promise<void> {
     crossBorderResult.fields.plate_number !== "粤Z1234港"
   ) {
     throw new Error(`Backend did not classify cross-border plate: ${JSON.stringify(crossBorderResult)}`);
+  }
+
+  const staleReplyRepository = new MemoryRepository();
+  const staleReplySession = await staleReplyRepository.createSession("44444444-4444-4444-8444-444444444444");
+  await staleReplyRepository.updateSession({
+    sessionId: staleReplySession.session_id,
+    status: "collecting",
+    fields: {
+      target_company: "yolox科技的",
+      visit_reason: "送货",
+    },
+    modelId: null,
+    modelDevice: null,
+  });
+  const staleReplyService = new ChatService(
+    staleReplyRepository,
+    new StaleQuestionAiAgentClient(),
+    new MockNotificationSender(),
+  );
+  const staleReplyResult = await staleReplyService.handleChat({
+    session_id: staleReplySession.session_id,
+    user_message: "车牌是港229299，13539333586",
+  });
+  if (
+    staleReplyResult.session_status !== "completed" ||
+    staleReplyResult.next_action !== "send_guard_message" ||
+    !staleReplyResult.is_complete ||
+    staleReplyResult.reply.includes("哪个公司") ||
+    staleReplyResult.reply !== "好的，登记信息已经完整，我这边马上通知门岗，请您稍等。"
+  ) {
+    throw new Error(`Backend leaked stale AI follow-up after completion: ${JSON.stringify(staleReplyResult)}`);
   }
 
   const hkMoTwResult = await runRuleScenario("台湾车牌ABC-1234，去蓝色鲸鱼科技送货，手机号13800001234");

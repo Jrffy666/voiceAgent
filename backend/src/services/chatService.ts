@@ -254,6 +254,7 @@ export class ChatService {
       rejectedFields: validation.rejected,
       nextAction: backendNextAction,
       history,
+      fields: validatedFields,
     });
 
     const result = await repository.transaction(async (transactionRepository) => {
@@ -395,24 +396,62 @@ export class ChatService {
     rejectedFields: Record<string, string>;
     nextAction?: string | null;
     history: ChatTurn[];
+    fields: VisitorFields;
   }): string {
     const rejectedReply = this.buildRejectedFieldsReply(input.sessionId, input.rejectedFields, input.history);
     if (rejectedReply) {
       return rejectedReply;
     }
+    if (input.nextAction === "send_guard_message") {
+      return this.buildCompletionReply();
+    }
     if (input.nextAction !== "ask_missing_info" || input.missingFields.length === 0) {
       return input.aiReply;
     }
-    if (this.replyMentionsMissingFields(input.aiReply, input.missingFields) && !this.isRepeatedReply(input.aiReply, input.history)) {
+    if (
+      this.replyMentionsMissingFields(input.aiReply, input.missingFields) &&
+      !this.replyMentionsNonMissingFields(input.aiReply, input.missingFields, input.fields) &&
+      !this.isRepeatedReply(input.aiReply, input.history)
+    ) {
       return input.aiReply;
     }
     return this.buildMissingFieldsReply(input.sessionId, input.missingFields, input.history);
+  }
+
+  private buildCompletionReply(): string {
+    return "好的，登记信息已经完整，我这边马上通知门岗，请您稍等。";
   }
 
   private replyMentionsMissingFields(reply: string, missingFields: string[]): boolean {
     return missingFields.some((fieldName) =>
       (FIELD_REPLY_KEYWORDS[fieldName] ?? [FIELD_LABELS[fieldName] ?? fieldName]).some((keyword) => reply.includes(keyword)),
     );
+  }
+
+  private replyMentionsNonMissingFields(reply: string, missingFields: string[], fields: VisitorFields): boolean {
+    const missing = new Set(missingFields);
+    const mentionsNonMissingKeyword = Object.entries(FIELD_REPLY_KEYWORDS).some(
+      ([fieldName, keywords]) => !missing.has(fieldName) && keywords.some((keyword) => reply.includes(keyword)),
+    );
+    if (mentionsNonMissingKeyword) {
+      return true;
+    }
+
+    const normalizedReply = this.normalizeReply(reply);
+    for (const fieldName of ["visitor_name", "plate_number", "target_company", "phone", "visit_reason"] as const) {
+      if (missing.has(fieldName)) {
+        continue;
+      }
+      const value = fields[fieldName];
+      if (typeof value !== "string" || !value.trim()) {
+        continue;
+      }
+      const normalizedValue = this.normalizeReply(value);
+      if (normalizedValue.length >= 2 && normalizedReply.includes(normalizedValue)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private isRepeatedReply(reply: string, history: ChatTurn[]): boolean {
