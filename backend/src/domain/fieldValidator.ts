@@ -130,6 +130,13 @@ export function cleanText(value: string): string {
   return value.trim().replace(/^[\s，。!！?？、：:]+|[\s，。!！?？、：:]+$/gu, "");
 }
 
+function normalizeReason(value: string): string {
+  const reason = cleanText(value)
+    .replace(/^(?:我是|我|这次|今天|过来|来|去|到)+/u, "")
+    .replace(/(?:的|一下)$/u, "");
+  return cleanText(reason);
+}
+
 export function normalizePlate(value: string): string {
   return cleanText(value).toUpperCase().replace(/[\s·.]+/gu, "");
 }
@@ -250,7 +257,7 @@ export function validatePhone(value: string): [string | null, string | null] {
 }
 
 export function validateReason(value: string): [string | null, string | null] {
-  const reason = cleanText(value);
+  const reason = normalizeReason(value);
   for (const keyword of REASON_KEYWORDS) {
     if (reason.includes(keyword)) {
       return [keyword, null];
@@ -408,6 +415,18 @@ export function extractRuleCandidates(userMessage: string): FieldCandidate[] {
   for (const keyword of REASON_KEYWORDS) {
     if (userMessage.includes(keyword)) {
       addCandidate(candidates, "visit_reason", keyword, 0.9, "rule:reason_keyword");
+      break;
+    }
+  }
+
+  const explicitReasonPatterns = [
+    /(?:来访事由|事由|原因)\s*(?:是|为|:|：)?\s*([\u4e00-\u9fffA-Za-z0-9（）()·-]{2,20})/u,
+    /(?:我是|我|今天|这次)?(?:来|过来|进来)?\s*(送(?:点|些|一下)?[\u4e00-\u9fffA-Za-z0-9（）()·-]{1,10})(?:的|，|,|。|、|$)/u,
+  ];
+  for (const pattern of explicitReasonPatterns) {
+    const match = userMessage.match(pattern);
+    if (match?.[1]) {
+      addCandidate(candidates, "visit_reason", match[1], 0.86, "rule:reason_phrase");
       break;
     }
   }

@@ -7,7 +7,7 @@ import urllib.request
 
 
 DEFAULT_AGENT_URL = "http://127.0.0.1:8001"
-DEFAULT_MAX_NEW_TOKENS = 128
+DEFAULT_MAX_NEW_TOKENS = 192
 
 
 class CliError(Exception):

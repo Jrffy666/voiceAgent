@@ -690,7 +690,7 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
       const result = await sendAgentMessage({
         sessionId,
         userMessage,
-        maxNewTokens: 384,
+        maxNewTokens: 192,
       });
       setSessionId(result.session_id);
       setLastResult(result);
@@ -980,7 +980,7 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
         const result = await sendAgentMessage({
           sessionId,
           userMessage,
-          maxNewTokens: 384,
+          maxNewTokens: 192,
           includeSpeech: true,
         });
         setSessionId(result.session_id);

@@ -184,7 +184,7 @@ GET  /api/notifications
 ```text
 user_message   required string, 1-1000 characters
 session_id     optional UUID
-max_new_tokens optional integer, 32-512
+max_new_tokens optional integer, 32-768; frontend and ai-agent default to 192
 include_speech optional boolean
 tts_speaker    optional enum, Vivian or Uncle_Fu
 ```

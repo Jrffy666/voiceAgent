@@ -11,7 +11,6 @@ import type { TtsSpeechResult } from "../clients/ttsClient";
 import type {
   AiAgentChatRequest,
   AiAgentChatResponse,
-  AiAgentContextFields,
   ApiChatRequestBody,
   ChatTurn,
   ConversationTurnRow,
@@ -37,17 +36,6 @@ const FIELD_REPLY_KEYWORDS: Record<string, string[]> = {
 };
 
 const REJECTED_FIELD_REASON_PATTERN = /^([^:]+):\s*(.+)$/;
-
-function toAiAgentContextFields(fields: VisitorFields): AiAgentContextFields {
-  return {
-    visitor_name: fields.visitor_name ?? null,
-    plate_number: fields.plate_number ?? null,
-    target_company: fields.target_company ?? null,
-    phone: fields.phone ?? null,
-    visit_reason: fields.visit_reason ?? null,
-    entry_time: fields.entry_time ?? null,
-  };
-}
 
 function parseRejectedFields(value: string | null | undefined): Record<string, string> {
   if (!value) {
@@ -218,10 +206,8 @@ export class ChatService {
       aiResponse = await this.aiAgentClient.chat({
         user_message: userMessage,
         session_id: session.session_id,
-        fields: toAiAgentContextFields(fieldsBeforeTurn),
         missing_fields: missingFieldsBeforeTurn,
         rejected_fields: rejectedFieldsBeforeTurn,
-        history,
         max_new_tokens: body.max_new_tokens,
       });
     } catch (error) {

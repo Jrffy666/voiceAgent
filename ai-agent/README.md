@@ -105,11 +105,11 @@ Example request:
 ```json
 {
   "user_message": "我是沪A12345，来蓝色鲸鱼科技送货，手机号13800001234",
-  "max_new_tokens": 128
+  "max_new_tokens": 192
 }
 ```
 
-For multi-turn calls through the backend, pass the backend-owned `fields`, `session_id`, and recent `history`.
+For multi-turn calls through the backend, pass the backend-owned `session_id`, `missing_fields`, and `rejected_fields`. Existing validated fields and chat history are intentionally not sent to ai-agent.
 
 Response fields are limited to the model-service boundary:
 

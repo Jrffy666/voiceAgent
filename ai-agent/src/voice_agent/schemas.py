@@ -29,7 +29,7 @@ class AiAgentChatRequest(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     rejected_fields: dict[str, str] = Field(default_factory=dict)
     history: list[ChatTurn] = Field(default_factory=list)
-    max_new_tokens: int = Field(default=384, ge=32, le=768)
+    max_new_tokens: int = Field(default=192, ge=32, le=768)
 
 
 class AiAgentChatResponse(BaseModel):

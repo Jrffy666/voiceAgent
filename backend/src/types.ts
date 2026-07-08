@@ -20,9 +20,6 @@ export type AiAgentCandidateFields = Pick<
   "visitor_name" | "plate_number" | "target_company" | "phone" | "visit_reason"
 >;
 
-// Context fields passed to ai-agent. Backend-only classification metadata stays out of the Python boundary.
-export type AiAgentContextFields = AiAgentCandidateFields & Pick<VisitorFields, "entry_time">;
-
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
@@ -31,10 +28,10 @@ export interface ChatTurn {
 export interface AiAgentChatRequest {
   user_message: string;
   session_id: string;
-  fields: AiAgentContextFields;
+  fields?: AiAgentCandidateFields;
   missing_fields: string[];
   rejected_fields: Record<string, string>;
-  history: ChatTurn[];
+  history?: ChatTurn[];
   max_new_tokens?: number;
 }
 

@@ -156,7 +156,7 @@ def main() -> int:
     parser.add_argument("--backend-url", default=DEFAULT_BACKEND_URL, help="Backend base URL.")
     parser.add_argument("--agent-url", default=DEFAULT_AGENT_URL, help="ai-agent base URL, used with --direct-agent.")
     parser.add_argument("--direct-agent", action="store_true", help="Call ai-agent directly instead of backend.")
-    parser.add_argument("--max-new-tokens", type=int, default=128, help="Generation token limit.")
+    parser.add_argument("--max-new-tokens", type=int, default=192, help="Generation token limit.")
     args = parser.parse_args()
 
     base_url = args.agent_url if args.direct_agent else args.backend_url

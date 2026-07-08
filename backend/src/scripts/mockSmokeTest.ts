@@ -598,6 +598,29 @@ async function main(): Promise<void> {
     throw new Error(`Backend rule extraction failed: ${JSON.stringify(ruleResult)}`);
   }
 
+  const flexibleReasonRepository = new MemoryRepository();
+  const flexibleReasonService = new ChatService(
+    flexibleReasonRepository,
+    new RuleCandidateAiAgentClient(),
+    new MockNotificationSender(),
+  );
+  const flexibleReasonFirstTurn = await flexibleReasonService.handleChat({
+    user_message: "13314948573",
+  });
+  const flexibleReasonResult = await flexibleReasonService.handleChat({
+    session_id: flexibleReasonFirstTurn.session_id,
+    user_message: "沪A888999，去鲸鱼有限责任，来送点水果的",
+  });
+  if (
+    flexibleReasonResult.session_status !== "completed" ||
+    flexibleReasonResult.fields.phone !== "13314948573" ||
+    flexibleReasonResult.fields.plate_number !== "沪A888999" ||
+    flexibleReasonResult.fields.target_company !== "鲸鱼有限责任" ||
+    flexibleReasonResult.fields.visit_reason !== "送点水果"
+  ) {
+    throw new Error(`Backend did not capture flexible visit reason: ${JSON.stringify(flexibleReasonResult)}`);
+  }
+
   const missingPhoneRepository = new MemoryRepository();
   const missingPhoneService = new ChatService(
     missingPhoneRepository,

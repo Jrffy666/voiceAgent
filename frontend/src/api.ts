@@ -84,7 +84,7 @@ export async function sendAgentMessage(input: {
     body: JSON.stringify({
       session_id: input.sessionId || undefined,
       user_message: input.userMessage,
-      max_new_tokens: input.maxNewTokens ?? 384,
+      max_new_tokens: input.maxNewTokens ?? 192,
       include_speech: input.includeSpeech || undefined,
       tts_speaker: input.includeSpeech ? (input.ttsSpeaker ?? "Vivian") : undefined,
     }),
