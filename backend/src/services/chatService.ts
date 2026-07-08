@@ -232,8 +232,8 @@ export class ChatService {
     const correctionTarget = getCorrectionTarget(userMessage);
     const fieldsForValidation = clearField(fieldsBeforeTurn, correctionTarget);
     const validation = mergeValidatedFields(fieldsForValidation, [
-      ...extractRuleCandidates(userMessage),
       ...modelFieldCandidates(aiResponse.fields),
+      ...extractRuleCandidates(userMessage),
     ]);
     const validatedFields = validation.fields;
     const missingFields = getMissingFields(validatedFields);

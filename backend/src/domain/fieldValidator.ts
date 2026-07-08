@@ -326,6 +326,15 @@ function addCandidate(
   }
 }
 
+function hasFieldValue(fields: VisitorFields, fieldName: CandidateField): boolean {
+  const value = fields[fieldName];
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isRuleCandidate(candidate: FieldCandidate): boolean {
+  return candidate.source.startsWith("rule:");
+}
+
 function extractKeywordPlateCandidates(
   candidates: FieldCandidate[],
   upperMessage: string,
@@ -371,12 +380,12 @@ export function extractRuleCandidates(userMessage: string): FieldCandidate[] {
     addCandidate(candidates, "plate_number", match[0], 0.98, "rule:plate_pattern");
   }
 
-  for (const match of upperMessage.matchAll(/(?:车牌|牌照|车牌号)\s*(?:是|为|:|：)?\s*([A-Z0-9][A-Z0-9-]{2,14})/gu)) {
-    addCandidate(candidates, "plate_number", match[1], 0.9, "rule:keyword_overseas_plate", "overseas");
-  }
-
   extractKeywordPlateCandidates(candidates, upperMessage, HK_MO_TW_PLATE_KEYWORDS, "rule:hk_mo_tw_keyword_plate", 0.87, "hk_mo_tw");
   extractKeywordPlateCandidates(candidates, upperMessage, OVERSEAS_PLATE_KEYWORDS, "rule:overseas_keyword_plate", 0.86, "overseas");
+
+  for (const match of upperMessage.matchAll(/(?:车牌|牌照|车牌号)\s*(?:是|为|:|：)?\s*([A-Z0-9][A-Z0-9-]{2,14})/gu)) {
+    addCandidate(candidates, "plate_number", match[1], 0.82, "rule:keyword_overseas_plate", "overseas");
+  }
 
   for (const match of userMessage.matchAll(/(?<!\d)1[3-9]\d{9}(?!\d)/gu)) {
     addCandidate(candidates, "phone", match[0], 0.99, "rule:phone_pattern");
@@ -446,9 +455,16 @@ export function mergeValidatedFields(current: VisitorFields, candidates: FieldCa
   const values: VisitorFields = { ...current };
   const confidence: Record<string, number> = {};
   const rejected: Record<string, string> = {};
+  const acceptedFields = new Set<CandidateField>();
 
-  for (const candidate of [...candidates].sort((a, b) => b.confidence - a.confidence)) {
-    if ((confidence[candidate.fieldName] ?? -1) >= candidate.confidence) {
+  for (const candidate of candidates) {
+    if (acceptedFields.has(candidate.fieldName)) {
+      continue;
+    }
+    if (isRuleCandidate(candidate) && candidate.fieldName === "visitor_name") {
+      continue;
+    }
+    if (isRuleCandidate(candidate) && hasFieldValue(values, candidate.fieldName)) {
       continue;
     }
 
@@ -462,6 +478,8 @@ export function mergeValidatedFields(current: VisitorFields, candidates: FieldCa
       values.plate_region_type = plateValidation.regionType;
       values.plate_verification_note = plateValidation.verificationNote;
       confidence[candidate.fieldName] = candidate.confidence;
+      delete rejected[candidate.fieldName];
+      acceptedFields.add(candidate.fieldName);
       continue;
     }
 
@@ -473,6 +491,8 @@ export function mergeValidatedFields(current: VisitorFields, candidates: FieldCa
 
     values[candidate.fieldName] = normalized;
     confidence[candidate.fieldName] = candidate.confidence;
+    delete rejected[candidate.fieldName];
+    acceptedFields.add(candidate.fieldName);
   }
 
   return { fields: values, confidence, rejected };

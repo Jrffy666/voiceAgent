@@ -101,6 +101,24 @@ class RepeatingMissingPhoneAiAgentClient {
   }
 }
 
+class ModelPreferredAiAgentClient {
+  async chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse> {
+    return {
+      session_id: payload.session_id,
+      reply: "收到，还需要车牌号。",
+      fields: {
+        target_company: "有限",
+        phone: "13533779338",
+        visit_reason: "送货",
+      },
+      latency_ms: 12,
+      model_device: "mock",
+      model_id: "mock",
+      raw_model_output: "{}",
+    };
+  }
+}
+
 class CorrectionAiAgentClient {
   async chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse> {
     return {
@@ -572,7 +590,6 @@ async function main(): Promise<void> {
   });
   if (
     ruleResult.session_status !== "completed" ||
-    ruleResult.fields.visitor_name !== "张三" ||
     ruleResult.fields.plate_number !== "沪A12345" ||
     ruleResult.fields.target_company !== "蓝色鲸鱼科技" ||
     ruleResult.fields.phone !== "13800001234" ||
@@ -595,7 +612,7 @@ async function main(): Promise<void> {
     missingPhoneResult.is_complete ||
     missingPhoneResult.missing_fields.length !== 1 ||
     missingPhoneResult.missing_fields[0] !== "phone" ||
-    missingPhoneResult.fields.visitor_name !== "李师傅" ||
+    missingPhoneResult.fields.visitor_name !== undefined ||
     missingPhoneResult.fields.plate_number !== "沪B900733" ||
     missingPhoneResult.fields.target_company !== "他山科技" ||
     missingPhoneResult.fields.visit_reason !== "送货" ||
@@ -606,6 +623,26 @@ async function main(): Promise<void> {
     missingPhoneResult.reply.includes("李师傅")
   ) {
     throw new Error(`Backend did not keep missing-field reply focused: ${JSON.stringify(missingPhoneResult)}`);
+  }
+
+  const modelPreferredRepository = new MemoryRepository();
+  const modelPreferredService = new ChatService(
+    modelPreferredRepository,
+    new ModelPreferredAiAgentClient(),
+    new MockNotificationSender(),
+  );
+  const modelPreferredResult = await modelPreferredService.handleChat({
+    user_message: "我是张师傅来送货的，ou有限，13533779338，沪A88888",
+  });
+  if (
+    modelPreferredResult.session_status !== "completed" ||
+    modelPreferredResult.fields.target_company !== "有限" ||
+    modelPreferredResult.fields.visitor_name !== undefined ||
+    modelPreferredResult.fields.plate_number !== "沪A88888" ||
+    modelPreferredResult.fields.phone !== "13533779338" ||
+    modelPreferredResult.fields.visit_reason !== "送货"
+  ) {
+    throw new Error(`Backend did not prefer model fields over rule fallback: ${JSON.stringify(modelPreferredResult)}`);
   }
 
   const runRuleScenario = async (userMessage: string) => {
