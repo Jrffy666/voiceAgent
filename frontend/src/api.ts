@@ -2,6 +2,7 @@ import type {
   AgentChatResponse,
   AgentModelsResponse,
   BackendHealth,
+  GreetingResponse,
   GuardNotification,
   RegistrationSearch,
   SessionDetail,
@@ -61,6 +62,11 @@ async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function getHealth(): Promise<BackendHealth> {
   return fetchJson<BackendHealth>("/health");
+}
+
+export async function getGreeting(mode: "chat" | "voice"): Promise<GreetingResponse> {
+  const params = new URLSearchParams({ mode });
+  return fetchJson<GreetingResponse>(`/api/greeting?${params.toString()}`);
 }
 
 export async function sendAgentMessage(input: {

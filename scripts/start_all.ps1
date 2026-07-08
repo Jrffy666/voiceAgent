@@ -21,6 +21,9 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $LogsDir = Join-Path $Root "logs"
 $PgDataPath = Join-Path $Root $PgDataDir
 $CmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+$script:LastStartedProcessId = $null
+$script:TtsAvailable = $false
+$script:TtsStartupError = $null
 
 if (-not (Test-Path $LogsDir)) {
     New-Item -ItemType Directory -Path $LogsDir | Out-Null
@@ -103,6 +106,7 @@ function Start-CmdService {
     }
 
     Write-Host "$Name started, PID $($process.Id), log: $logPath"
+    $script:LastStartedProcessId = $process.Id
 }
 
 function Wait-Port {
@@ -127,7 +131,8 @@ function Wait-HttpOk {
         [string]$Name,
         [string]$Url,
         [scriptblock]$Ready,
-        [int]$TimeoutSeconds = 180
+        [int]$TimeoutSeconds = 180,
+        [int]$ProcessId = 0
     )
 
     for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
@@ -141,6 +146,9 @@ function Wait-HttpOk {
         catch {
             # Service may still be booting.
         }
+        if ($ProcessId -gt 0 -and -not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) {
+            throw "$Name process exited before becoming ready: $Url"
+        }
         Start-Sleep -Seconds 1
     }
     throw "$Name did not become ready: $Url"
@@ -153,6 +161,9 @@ function Ensure-NpmInstall {
         Push-Location $Directory
         try {
             npm.cmd install
+            if ($LASTEXITCODE -ne 0) {
+                throw "npm install failed in $Directory with exit code $LASTEXITCODE"
+            }
         }
         finally {
             Pop-Location
@@ -258,8 +269,14 @@ function Build-Backend {
     Push-Location $backendDir
     try {
         npm.cmd run db:init
+        if ($LASTEXITCODE -ne 0) {
+            throw "backend db:init failed with exit code $LASTEXITCODE"
+        }
         if (-not $SkipBuild) {
             npm.cmd run build
+            if ($LASTEXITCODE -ne 0) {
+                throw "backend build failed with exit code $LASTEXITCODE"
+            }
         }
     }
     finally {
@@ -298,9 +315,11 @@ function Start-Agent {
 function Start-Tts {
     Write-Step "Starting TTS"
 
+    $ttsProcessId = 0
     Stop-PortIfRequested -Name "TTS" -Port $TtsPort
     if (Test-PortListening -Port $TtsPort) {
         Write-Host "TTS is already listening on 127.0.0.1:$TtsPort"
+        $script:TtsAvailable = $true
     }
     else {
         if (-not (Test-Path $PythonExe)) {
@@ -317,12 +336,14 @@ function Start-Tts {
             "set TTS_PORT=$TtsPort",
             "`"$PythonExe`" -u scripts\tts_server.py >> `"$LogsDir\tts.log`" 2>&1"
         )
+        $ttsProcessId = if ($script:LastStartedProcessId) { [int]$script:LastStartedProcessId } else { 0 }
     }
 
     Wait-HttpOk -Name "TTS" -Url "http://127.0.0.1:$TtsPort/health" -TimeoutSeconds 300 -Ready {
         param($body)
         return $body.status -eq "ok" -and $body.model_loaded -eq $true
-    } | Out-Null
+    } -ProcessId $ttsProcessId | Out-Null
+    $script:TtsAvailable = $true
 }
 
 function Start-Backend {
@@ -334,7 +355,7 @@ function Start-Backend {
     }
     else {
         $backendDir = Join-Path $Root "backend"
-        $ttsEnabledValue = if ($SkipTts) { "false" } else { "true" }
+        $ttsEnabledValue = if ($script:TtsAvailable) { "true" } else { "false" }
         Start-CmdService -Name "backend" -WorkingDirectory $backendDir -Lines @(
             "set PORT=$BackendPort",
             "set AI_AGENT_URL=http://127.0.0.1:$AgentPort",
@@ -362,6 +383,9 @@ function Build-Frontend {
     try {
         $env:VITE_API_BASE_URL = "http://127.0.0.1:$BackendPort"
         npm.cmd run build
+        if ($LASTEXITCODE -ne 0) {
+            throw "frontend build failed with exit code $LASTEXITCODE"
+        }
     }
     finally {
         Remove-Item Env:VITE_API_BASE_URL -ErrorAction SilentlyContinue
@@ -402,7 +426,16 @@ if ($SkipTts) {
     Write-Host "voice-media/TTS will not be started. Backend will run with TTS_ENABLED=false."
 }
 else {
-    Start-Tts
+    try {
+        Start-Tts
+    }
+    catch {
+        $script:TtsAvailable = $false
+        $script:TtsStartupError = $_.Exception.Message
+        Write-Warning "TTS failed to start. Continuing with backend TTS_ENABLED=false."
+        Write-Warning "TTS error: $script:TtsStartupError"
+        Write-Warning "See log: $LogsDir\tts.log"
+    }
 }
 Start-Backend
 Build-Frontend
@@ -413,6 +446,9 @@ Write-Host "PostgreSQL: postgres://$PgUser`:******@127.0.0.1:$PgPort/$PgDatabase
 Write-Host "ai-agent:   http://127.0.0.1:$AgentPort/health"
 if ($SkipTts) {
     Write-Host "TTS:        skipped (-SkipTts)"
+}
+elseif (-not $script:TtsAvailable) {
+    Write-Host "TTS:        unavailable, backend started with TTS_ENABLED=false"
 }
 else {
     Write-Host "TTS:        http://127.0.0.1:$TtsPort/health"

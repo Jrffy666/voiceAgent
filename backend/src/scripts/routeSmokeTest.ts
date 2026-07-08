@@ -18,6 +18,20 @@ async function runDevModeChecks(): Promise<void> {
       throw new Error(`Missing user_message should return 400, got ${missingMessage.statusCode}`);
     }
 
+    const greeting = await app.inject({ method: "GET", url: "/api/greeting?mode=voice" });
+    if (greeting.statusCode !== 200) {
+      throw new Error(`GET /api/greeting failed: ${greeting.statusCode} ${greeting.body}`);
+    }
+    const greetingBody = JSON.parse(greeting.body) as { greeting?: string; mode?: string };
+    if (greetingBody.mode !== "voice" || typeof greetingBody.greeting !== "string" || greetingBody.greeting.length < 8) {
+      throw new Error(`Unexpected greeting body: ${greeting.body}`);
+    }
+
+    const invalidGreetingMode = await app.inject({ method: "GET", url: "/api/greeting?mode=robot" });
+    if (invalidGreetingMode.statusCode !== 400) {
+      throw new Error(`Invalid greeting mode should return 400, got ${invalidGreetingMode.statusCode}`);
+    }
+
     const badSession = await app.inject({
       method: "POST",
       url: "/api/chat",

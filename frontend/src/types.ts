@@ -132,6 +132,11 @@ export interface SwitchModelResponse {
   model_path: string;
 }
 
+export interface GreetingResponse {
+  greeting: string;
+  mode: "chat" | "voice";
+}
+
 export interface BackendHealth {
   status?: "ok" | "not_ready";
   dependencies?: {

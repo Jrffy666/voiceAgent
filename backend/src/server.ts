@@ -9,6 +9,7 @@ import { AppDatabase } from "./db/database";
 import { MemoryRepository } from "./db/memoryRepository";
 import { Repository } from "./db/repository";
 import { registerChatRoutes } from "./routes/chatRoutes";
+import { registerGreetingRoutes } from "./routes/greetingRoutes";
 import { registerModelRoutes } from "./routes/modelRoutes";
 import { registerQueryRoutes } from "./routes/queryRoutes";
 import { corsOrigin, registerSecurity } from "./security";
@@ -113,6 +114,7 @@ export function buildServer() {
   });
 
   app.register(async (instance) => {
+    await registerGreetingRoutes(instance);
     await registerChatRoutes(instance, chatService);
     await registerModelRoutes(instance, aiAgentClient);
     await registerQueryRoutes(instance, repository);

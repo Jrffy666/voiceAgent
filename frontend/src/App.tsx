@@ -28,6 +28,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  getGreeting,
   getHealth,
   getNotifications,
   getRegistrations,
@@ -519,6 +520,18 @@ function createMessage(role: ChatMessage["role"], content: string): ChatMessage 
   };
 }
 
+const fallbackChatGreeting = "您好，请说明您的姓名、车牌号、手机号、访问单位和来访事由。";
+const fallbackVoiceGreeting = "您好，请直接说您的车牌号、手机号、访问单位和来访事由。";
+
+async function loadGreetingText(mode: "chat" | "voice", fallback: string): Promise<string> {
+  try {
+    const response = await getGreeting(mode);
+    return response.greeting.trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 type ModelCommand =
   | { kind: "help" }
   | { kind: "list" }
@@ -617,9 +630,7 @@ async function executeModelCommand(command: ModelCommand): Promise<{ reply: stri
 function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: RegistrationSearch) => void }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    createMessage("assistant", "您好，请说明您的姓名、车牌号、手机号、访问单位和来访事由。"),
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [lastResult, setLastResult] = useState<AgentChatResponse | null>(null);
   const [modelStatus, setModelStatus] = useState<ModelStatus>({ modelId: null, device: null });
   const [sending, setSending] = useState(false);
@@ -630,6 +641,23 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
   const canSend = draft.trim().length > 0 && !sending && (!completed || Boolean(draftModelCommand));
   const missingFields = new Set(lastResult?.missing_fields ?? []);
   const fields = lastResult?.fields ?? {};
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadGreetingText("chat", fallbackChatGreeting).then((greeting) => {
+      if (cancelled) {
+        return;
+      }
+      setMessages((current) =>
+        current.length === 0
+          ? [createMessage("assistant", greeting)]
+          : current,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function runModelCommand(command: ModelCommand): Promise<string> {
     const result = await executeModelCommand(command);
@@ -681,7 +709,14 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
     setDraft("");
     setLastResult(null);
     setChatError(null);
-    setMessages([createMessage("assistant", "您好，请说明您的姓名、车牌号、手机号、访问单位和来访事由。")]);
+    setMessages([]);
+    void loadGreetingText("chat", fallbackChatGreeting).then((greeting) => {
+      setMessages((current) =>
+        current.length === 0
+          ? [createMessage("assistant", greeting)]
+          : current,
+      );
+    });
   }
 
   function handleOpenRecord() {
@@ -828,15 +863,13 @@ function AgentChatPage({ onOpenRecords }: { onOpenRecords: (search: Registration
   );
 }
 
-const voiceGreeting = "您好，请直接说您的车牌号、手机号、访问单位和来访事由。";
-
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
 }
 
 function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: RegistrationSearch) => void }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([createMessage("assistant", voiceGreeting)]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [manualText, setManualText] = useState("");
   const [transcriptDraft, setTranscriptDraft] = useState("");
   const [lastResult, setLastResult] = useState<AgentChatResponse | null>(null);
@@ -858,6 +891,23 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
   const manualModelCommand = parseModelCommand(manualText);
   const canSubmitManual = manualText.trim().length > 0 && !sending && (!completed || Boolean(manualModelCommand));
   const voiceUrl = `${window.location.origin}/voice`;
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadGreetingText("voice", fallbackVoiceGreeting).then((greeting) => {
+      if (cancelled) {
+        return;
+      }
+      setMessages((current) =>
+        current.length === 0
+          ? [createMessage("assistant", greeting)]
+          : current,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const speak = useCallback(
     (text: string, audioUrl?: string | null) => {
@@ -1031,7 +1081,14 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
     recognitionRef.current?.abort();
     stopSpeaking();
     setSessionId(null);
-    setMessages([createMessage("assistant", voiceGreeting)]);
+    setMessages([]);
+    void loadGreetingText("voice", fallbackVoiceGreeting).then((greeting) => {
+      setMessages((current) =>
+        current.length === 0
+          ? [createMessage("assistant", greeting)]
+          : current,
+      );
+    });
     setManualText("");
     setTranscriptDraft("");
     setLastResult(null);
