@@ -3,7 +3,8 @@ import http from "node:http";
 
 import type { NotificationSender } from "../adapters/notifications";
 import { AiAgentClient } from "../clients/aiAgentClient";
-import { ChatService, type ChatRepository, type TtsLike } from "../services/chatService";
+import type { ChatRepository, CommitChatTurnInput, CommitChatTurnResult } from "../db/repositoryContracts";
+import { ChatService } from "../services/chatService";
 import { retryDueNotifications } from "../services/notificationRetryService";
 import type {
   AiAgentChatRequest,
@@ -197,24 +198,6 @@ class SuccessfulWecomNotificationSender implements NotificationSender {
     return {
       status: "sent" as const,
       sentAt: "2026-06-24 16:01:00",
-    };
-  }
-}
-
-class MockTtsClient implements TtsLike {
-  async synthesize(input: { text: string; speaker?: string | null; instruct?: string | null }) {
-    return {
-      ok: true,
-      provider: "qwen3-tts",
-      model_id: "mock-tts",
-      speaker: input.speaker || "Vivian",
-      language: "Chinese",
-      audio_url: "http://127.0.0.1:8002/media/tts/mock.wav",
-      filename: "mock.wav",
-      sample_rate: 24000,
-      duration_sec: 1.25,
-      latency_ms: 10,
-      cached: false,
     };
   }
 }
@@ -454,6 +437,27 @@ class MemoryRepository implements ChatRepository {
     return [...(this.turns.get(sessionId) ?? [])];
   }
 
+  async commitChatTurn(input: CommitChatTurnInput): Promise<CommitChatTurnResult> {
+    let registration: VisitorRegistrationRow | null = null;
+    let notification: GuardNotificationRow | null = null;
+    if (input.registration) {
+      registration = await this.createRegistration({
+        sessionId: input.session.sessionId,
+        fields: input.registration.fields,
+      });
+      notification = await this.createNotification({
+        registrationId: registration.registration_id,
+        sessionId: input.session.sessionId,
+        channel: input.registration.notification.channel,
+        message: input.registration.notification.message,
+        status: "pending",
+      });
+    }
+    await this.updateSession(input.session);
+    const turn = await this.insertConversationTurn(input.turn);
+    return { registration, notification, turn };
+  }
+
   async transaction<T>(callback: (repository: ChatRepository) => Promise<T>): Promise<T> {
     return callback(this);
   }
@@ -528,23 +532,6 @@ async function main(): Promise<void> {
   }
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(result.fields.entry_time)) {
     throw new Error(`Unexpected China time format: ${result.fields.entry_time}`);
-  }
-
-  const ttsRepository = new MemoryRepository();
-  const ttsService = new ChatService(
-    ttsRepository,
-    new MockAiAgentClient(),
-    new MockNotificationSender(),
-    new MockTtsClient(),
-    {
-      enabled: true,
-      defaultSpeaker: "Vivian",
-      defaultInstruct: "clear visitor registration voice",
-    },
-  );
-  const ttsResult = await ttsService.handleChat({ user_message: "tts smoke", include_speech: true });
-  if (!ttsResult.speech?.ok || !ttsResult.speech.audio_url.endsWith("/mock.wav")) {
-    throw new Error(`TTS speech was not attached to chat response: ${JSON.stringify(ttsResult.speech)}`);
   }
 
   const concurrentRepository = new MemoryRepository();

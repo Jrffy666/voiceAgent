@@ -69,3 +69,15 @@ Purpose:
 - Tracks pending, sent, and failed notification states.
 - Tracks retry attempts for the backend notification outbox worker.
 - Keeps notification failures separate from registration completion.
+
+### telephony_calls
+
+One row per provider call. It binds the provider call ID and caller ID to exactly one visitor session, stores the lifecycle state, and keeps the timestamps needed for the 25-second target.
+
+### telephony_events
+
+An idempotent provider-event log. The `(call_id, provider_event_id)` constraint makes webhook and AGI retries safe while retaining the original payload for diagnosis.
+
+### telephony_turns
+
+One row per spoken turn. It stores the transcript, reply, recording reference, ASR confidence, and per-stage ASR/LLM/validation/notification/TTS latency measurements.

@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "voice-agent-api",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-07-10",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "voice-agent",
+      "database_id": "372eb13b-a362-413b-a158-181d09b49768",
+      "migrations_dir": "../data/d1/migrations"
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "NOTIFICATION_QUEUE", "queue": "voice-agent-notifications" }
+    ],
+    "consumers": [
+      {
+        "queue": "voice-agent-notifications",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "voice-agent-notifications-dlq",
+        "max_concurrency": 2
+      }
+    ]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "AI_AGENT_URL": "http://127.0.0.1:8001",
+    "AI_AGENT_TIMEOUT_MS": "180000",
+    "NOTIFICATION_CHANNEL": "wecom_webhook",
+    "NOTIFICATION_RETRY_DELAY_SECONDS": "60"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

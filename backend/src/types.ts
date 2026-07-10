@@ -133,7 +133,6 @@ export interface GuardNotificationRow {
 export interface ApiChatRequestBody {
   session_id?: string;
   user_message?: string;
+  channel?: "chat" | "voice" | "telephony";
   max_new_tokens?: number;
-  include_speech?: boolean;
-  tts_speaker?: "Vivian" | "Uncle_Fu";
 }

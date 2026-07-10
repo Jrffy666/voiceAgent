@@ -69,8 +69,6 @@ export async function sendAgentMessage(input: {
   sessionId?: string | null;
   userMessage: string;
   maxNewTokens?: number;
-  includeSpeech?: boolean;
-  ttsSpeaker?: "Vivian" | "Uncle_Fu";
 }): Promise<AgentChatResponse> {
   return fetchJson<AgentChatResponse>("/api/chat", {
     method: "POST",
@@ -81,8 +79,6 @@ export async function sendAgentMessage(input: {
       session_id: input.sessionId || undefined,
       user_message: input.userMessage,
       max_new_tokens: input.maxNewTokens ?? 192,
-      include_speech: input.includeSpeech || undefined,
-      tts_speaker: input.includeSpeech ? (input.ttsSpeaker ?? "Vivian") : undefined,
     }),
   });
 }

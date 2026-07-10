@@ -20,11 +20,13 @@ export class AiAgentClient {
   constructor(
     private readonly baseUrl: string,
     private readonly chatTimeoutMs = 180000,
+    private readonly accessHeaders: Readonly<Record<string, string>> = {},
   ) {}
 
   async health(): Promise<AiAgentHealth> {
     try {
       const response = await fetch(`${this.baseUrl}/health`, {
+        headers: this.accessHeaders,
         signal: AbortSignal.timeout(2000),
       });
       if (!response.ok) {
@@ -60,6 +62,7 @@ export class AiAgentClient {
       response = await fetch(`${this.baseUrl}/chat`, {
         method: "POST",
         headers: {
+          ...this.accessHeaders,
           "Content-Type": "application/json; charset=utf-8",
         },
         body: JSON.stringify(payload),
@@ -113,6 +116,7 @@ export class AiAgentClient {
       response = await fetch(`${this.baseUrl}${path}`, {
         signal: AbortSignal.timeout(5000),
         ...init,
+        headers: this.mergeHeaders(init.headers),
       });
     } catch (error) {
       if (isTimeoutError(error)) {
@@ -133,6 +137,12 @@ export class AiAgentClient {
     }
 
     return (await response.json()) as T;
+  }
+
+  private mergeHeaders(headers?: HeadersInit): Headers {
+    const merged = new Headers(this.accessHeaders);
+    new Headers(headers).forEach((value, key) => merged.set(key, value));
+    return merged;
   }
 }
 

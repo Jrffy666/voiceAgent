@@ -8,9 +8,16 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:worker": "tsc --noEmit -p tsconfig.worker.json",
+    "test:d1": "vitest run",
+    "dev:worker": "wrangler dev",
+    "d1:migrate:local": "wrangler d1 migrations apply voice-agent --local",
+    "deploy:worker": "wrangler deploy",
     "db:init": "tsx src/scripts/initDatabase.ts",
     "smoke:mock": "tsx src/scripts/mockSmokeTest.ts",
-    "smoke:routes": "tsx src/scripts/routeSmokeTest.ts"
+    "smoke:routes": "tsx src/scripts/routeSmokeTest.ts",
+    "smoke:dialogue": "tsx src/scripts/telephonyDialogueSmokeTest.ts",
+    "smoke:telephony-persistence": "tsx src/scripts/telephonyPersistenceSmokeTest.ts"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.2",
@@ -19,9 +26,13 @@
     "pg": "^8.22.0"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.18.4",
+    "@cloudflare/workers-types": "^5.20260710.1",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.20.0",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10",
+    "wrangler": "^4.110.0"
   }
 }

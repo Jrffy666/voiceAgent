@@ -7,11 +7,9 @@ param(
     [int]$PgPort = 55432,
     [string]$PythonExe = "C:\Users\20120\anaconda3\envs\torch-gpu\python.exe",
     [int]$AgentPort = 8001,
-    [int]$TtsPort = 8002,
     [int]$BackendPort = 3000,
     [int]$FrontendPort = 5173,
     [switch]$SkipBuild,
-    [switch]$SkipTts,
     [switch]$Restart
 )
 
@@ -22,8 +20,6 @@ $LogsDir = Join-Path $Root "logs"
 $PgDataPath = Join-Path $Root $PgDataDir
 $CmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
 $script:LastStartedProcessId = $null
-$script:TtsAvailable = $false
-$script:TtsStartupError = $null
 
 if (-not (Test-Path $LogsDir)) {
     New-Item -ItemType Directory -Path $LogsDir | Out-Null
@@ -221,7 +217,13 @@ function Start-Postgres {
         $pidFile = Join-Path $PgDataPath "postmaster.pid"
         if (Test-Path $pidFile) {
             $existingPid = Get-Content -LiteralPath $pidFile -First 1
-            if (-not ($existingPid -and (Get-Process -Id ([int]$existingPid) -ErrorAction SilentlyContinue))) {
+            $existingProcess = if ($existingPid) {
+                Get-Process -Id ([int]$existingPid) -ErrorAction SilentlyContinue
+            }
+            if (-not ($existingProcess -and $existingProcess.ProcessName -ieq "postgres")) {
+                if ($existingProcess) {
+                    Write-Warning "Ignoring stale PostgreSQL PID $existingPid now owned by $($existingProcess.ProcessName)."
+                }
                 Remove-Item -LiteralPath $pidFile -Force
             }
         }
@@ -312,40 +314,6 @@ function Start-Agent {
     } | Out-Null
 }
 
-function Start-Tts {
-    Write-Step "Starting TTS"
-
-    $ttsProcessId = 0
-    Stop-PortIfRequested -Name "TTS" -Port $TtsPort
-    if (Test-PortListening -Port $TtsPort) {
-        Write-Host "TTS is already listening on 127.0.0.1:$TtsPort"
-        $script:TtsAvailable = $true
-    }
-    else {
-        if (-not (Test-Path $PythonExe)) {
-            throw "Python executable not found: $PythonExe"
-        }
-
-        $voiceDir = Join-Path $Root "voice-media"
-        $envRoot = Split-Path -Parent $PythonExe
-        $audioBin = Join-Path $envRoot "Library\bin"
-        $pythonScripts = Join-Path $envRoot "Scripts"
-        Start-CmdService -Name "tts" -WorkingDirectory $voiceDir -Lines @(
-            "set PYTHONDONTWRITEBYTECODE=1",
-            "set `"PATH=$envRoot;$audioBin;$pythonScripts;%PATH%`"",
-            "set TTS_PORT=$TtsPort",
-            "`"$PythonExe`" -u scripts\tts_server.py >> `"$LogsDir\tts.log`" 2>&1"
-        )
-        $ttsProcessId = if ($script:LastStartedProcessId) { [int]$script:LastStartedProcessId } else { 0 }
-    }
-
-    Wait-HttpOk -Name "TTS" -Url "http://127.0.0.1:$TtsPort/health" -TimeoutSeconds 300 -Ready {
-        param($body)
-        return $body.status -eq "ok" -and $body.model_loaded -eq $true
-    } -ProcessId $ttsProcessId | Out-Null
-    $script:TtsAvailable = $true
-}
-
 function Start-Backend {
     Write-Step "Starting backend"
 
@@ -355,12 +323,9 @@ function Start-Backend {
     }
     else {
         $backendDir = Join-Path $Root "backend"
-        $ttsEnabledValue = if ($script:TtsAvailable) { "true" } else { "false" }
         Start-CmdService -Name "backend" -WorkingDirectory $backendDir -Lines @(
             "set PORT=$BackendPort",
             "set AI_AGENT_URL=http://127.0.0.1:$AgentPort",
-            "set TTS_SERVICE_URL=http://127.0.0.1:$TtsPort",
-            "set TTS_ENABLED=$ttsEnabledValue",
             "node dist\index.js >> `"$LogsDir\backend.log`" 2>&1"
         )
     }
@@ -414,29 +379,11 @@ Write-Step "VoiceAgent one-click startup"
 Write-Host "Project root: $Root"
 Write-Host "Logs: $LogsDir"
 Write-Host "Restart existing services: $Restart"
-Write-Host "Skip voice-media/TTS: $SkipTts"
 Write-Host "Frontend URL: http://127.0.0.1:$FrontendPort/"
 
 Start-Postgres
 Build-Backend
 Start-Agent
-if ($SkipTts) {
-    Write-Step "Skipping voice-media/TTS"
-    Stop-PortIfRequested -Name "TTS" -Port $TtsPort
-    Write-Host "voice-media/TTS will not be started. Backend will run with TTS_ENABLED=false."
-}
-else {
-    try {
-        Start-Tts
-    }
-    catch {
-        $script:TtsAvailable = $false
-        $script:TtsStartupError = $_.Exception.Message
-        Write-Warning "TTS failed to start. Continuing with backend TTS_ENABLED=false."
-        Write-Warning "TTS error: $script:TtsStartupError"
-        Write-Warning "See log: $LogsDir\tts.log"
-    }
-}
 Start-Backend
 Build-Frontend
 Start-Frontend
@@ -444,15 +391,6 @@ Start-Frontend
 Write-Step "All services are ready"
 Write-Host "PostgreSQL: postgres://$PgUser`:******@127.0.0.1:$PgPort/$PgDatabase"
 Write-Host "ai-agent:   http://127.0.0.1:$AgentPort/health"
-if ($SkipTts) {
-    Write-Host "TTS:        skipped (-SkipTts)"
-}
-elseif (-not $script:TtsAvailable) {
-    Write-Host "TTS:        unavailable, backend started with TTS_ENABLED=false"
-}
-else {
-    Write-Host "TTS:        http://127.0.0.1:$TtsPort/health"
-}
 Write-Host "backend:    http://127.0.0.1:$BackendPort/health"
 Write-Host "frontend:   http://127.0.0.1:$FrontendPort/"
 Write-Host ""

@@ -3,7 +3,6 @@ import Fastify from "fastify";
 
 import { createNotificationSender } from "./adapters/notifications";
 import { AiAgentClient } from "./clients/aiAgentClient";
-import { TtsClient } from "./clients/ttsClient";
 import { config } from "./config";
 import { AppDatabase } from "./db/database";
 import { MemoryRepository } from "./db/memoryRepository";
@@ -12,10 +11,12 @@ import { registerChatRoutes } from "./routes/chatRoutes";
 import { registerGreetingRoutes } from "./routes/greetingRoutes";
 import { registerModelRoutes } from "./routes/modelRoutes";
 import { registerQueryRoutes } from "./routes/queryRoutes";
+import { registerTelephonyRoutes } from "./routes/telephonyRoutes";
 import { corsOrigin, registerSecurity } from "./security";
 import { ChatService } from "./services/chatService";
 import { retryDueNotifications } from "./services/notificationRetryService";
 import { HttpError } from "./utils/httpError";
+import { TelephonyService } from "./telephony/service";
 
 export function buildServer() {
   const useMemoryPersistence = config.persistenceMode === "memory";
@@ -23,15 +24,9 @@ export function buildServer() {
   const postgresRepository = database ? new Repository(database) : null;
   const repository = postgresRepository ?? new MemoryRepository();
   const aiAgentClient = new AiAgentClient(config.aiAgentUrl, config.aiAgentChatTimeoutMs);
-  const ttsClient = config.ttsEnabled
-    ? new TtsClient(config.ttsServiceUrl, config.ttsRequestTimeoutMs, config.ttsDefaultSpeaker)
-    : null;
   const notificationSender = createNotificationSender();
-  const chatService = new ChatService(repository, aiAgentClient, notificationSender, ttsClient, {
-    enabled: config.ttsEnabled,
-    defaultSpeaker: config.ttsDefaultSpeaker,
-    defaultInstruct: config.ttsDefaultInstruct,
-  });
+  const chatService = new ChatService(repository, aiAgentClient, notificationSender);
+  const telephonyService = new TelephonyService(repository);
   let notificationRetryInterval: NodeJS.Timeout | null = null;
   let notificationRetryStartupTimer: NodeJS.Timeout | null = null;
 
@@ -52,7 +47,7 @@ export function buildServer() {
   });
 
   async function readiness() {
-    const [databaseHealth, aiAgentHealth, ttsHealth] = await Promise.all([
+    const [databaseHealth, aiAgentHealth] = await Promise.all([
       database
         ? database.checkReadiness()
         : Promise.resolve({
@@ -63,12 +58,6 @@ export function buildServer() {
             error: undefined,
           }),
       aiAgentClient.health(),
-      ttsClient
-        ? ttsClient.health()
-        : Promise.resolve({
-            ok: false,
-            status: "disabled",
-          }),
     ]);
     const ready = databaseHealth.ok && aiAgentHealth.ok;
     return {
@@ -82,13 +71,9 @@ export function buildServer() {
           error: databaseHealth.error,
         },
         ai_agent: aiAgentHealth,
-        tts: ttsHealth,
       },
       config: {
         ai_agent_url: config.aiAgentUrl,
-        tts_enabled: config.ttsEnabled,
-        tts_service_url: config.ttsServiceUrl,
-        tts_default_speaker: config.ttsDefaultSpeaker,
         database_timezone: config.databaseTimezone,
         persistence_mode: config.persistenceMode,
         notification_channel: config.notificationChannel,
@@ -118,6 +103,7 @@ export function buildServer() {
     await registerChatRoutes(instance, chatService);
     await registerModelRoutes(instance, aiAgentClient);
     await registerQueryRoutes(instance, repository);
+    await registerTelephonyRoutes(instance, telephonyService);
   });
 
   app.setErrorHandler((error: unknown, _request, reply) => {

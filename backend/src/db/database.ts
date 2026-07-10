@@ -49,6 +49,9 @@ export class AppDatabase {
         has_registrations: boolean;
         has_turns: boolean;
         has_notifications: boolean;
+        has_telephony_calls: boolean;
+        has_telephony_events: boolean;
+        has_telephony_turns: boolean;
       }>(
         `
         SELECT
@@ -57,7 +60,10 @@ export class AppDatabase {
           to_regclass('public.visitor_sessions') IS NOT NULL AS has_sessions,
           to_regclass('public.visitor_registrations') IS NOT NULL AS has_registrations,
           to_regclass('public.conversation_turns') IS NOT NULL AS has_turns,
-          to_regclass('public.guard_notifications') IS NOT NULL AS has_notifications
+          to_regclass('public.guard_notifications') IS NOT NULL AS has_notifications,
+          to_regclass('public.telephony_calls') IS NOT NULL AS has_telephony_calls,
+          to_regclass('public.telephony_events') IS NOT NULL AS has_telephony_events,
+          to_regclass('public.telephony_turns') IS NOT NULL AS has_telephony_turns
         `,
       );
       const row = result.rows[0];
@@ -67,6 +73,9 @@ export class AppDatabase {
         !row.has_registrations ? "visitor_registrations" : null,
         !row.has_turns ? "conversation_turns" : null,
         !row.has_notifications ? "guard_notifications" : null,
+        !row.has_telephony_calls ? "telephony_calls" : null,
+        !row.has_telephony_events ? "telephony_events" : null,
+        !row.has_telephony_turns ? "telephony_turns" : null,
       ].filter((item): item is string => Boolean(item));
       return {
         ok: missing.length === 0,

@@ -1,5 +1,0 @@
-modelscope>=1.28.0
-funasr>=1.2.7
-soundfile>=0.12.1
-qwen-tts>=0.1.0
-

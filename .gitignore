@@ -20,9 +20,6 @@ data/postgres-local/
 ai-agent/models/**
 !ai-agent/models/
 !ai-agent/models/.gitkeep
-voice-media/models/**
-!voice-media/models/
-!voice-media/models/.gitkeep
 *.incomplete
 .pytest_cache/
 .mypy_cache/

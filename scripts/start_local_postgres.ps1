@@ -5,6 +5,8 @@ param(
     [int]$Port = 55432
 )
 
+# Legacy recovery and migration helper only. Production persistence uses Cloudflare D1.
+
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -25,10 +27,16 @@ if (-not (Test-Path (Join-Path $resolvedDataDir "postgresql.conf"))) {
 $pidFile = Join-Path $resolvedDataDir "postmaster.pid"
 if (Test-Path $pidFile) {
     $existingPid = (Get-Content -LiteralPath $pidFile -First 1)
-    if ($existingPid -and (Get-Process -Id ([int]$existingPid) -ErrorAction SilentlyContinue)) {
+    $existingProcess = if ($existingPid) {
+        Get-Process -Id ([int]$existingPid) -ErrorAction SilentlyContinue
+    }
+    if ($existingProcess -and $existingProcess.ProcessName -ieq "postgres") {
         Write-Host "Local PostgreSQL is already running with PID $existingPid."
         exit 0
     } else {
+        if ($existingProcess) {
+            Write-Warning "Ignoring stale PostgreSQL PID $existingPid now owned by $($existingProcess.ProcessName)."
+        }
         Remove-Item -LiteralPath $pidFile -Force
     }
 }

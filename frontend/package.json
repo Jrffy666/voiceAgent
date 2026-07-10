@@ -11,7 +11,7 @@
     "build": "tsc -b && vite --configLoader native build && node scripts/verify-dist.mjs",
     "preview": "vite --configLoader native preview --host 127.0.0.1",
     "preview:cloudflare": "npm run build && wrangler dev --var DEV_AUTH_BYPASS:true",
-    "deploy": "npm run build && wrangler deploy --secrets-file .env.production",
+    "deploy": "npm run build && wrangler deploy",
     "serve:dist": "node scripts/serve-dist.mjs",
     "verify:dist": "node scripts/verify-dist.mjs"
   },

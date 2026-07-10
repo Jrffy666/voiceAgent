@@ -6,8 +6,7 @@ interface AssetBinding {
 
 interface Env {
   ASSETS: AssetBinding;
-  BACKEND_ORIGIN?: string;
-  BACKEND_API_KEY?: string;
+  API: AssetBinding;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEV_AUTH_BYPASS?: string;
@@ -160,24 +159,6 @@ function isAllowedBackendRoute(method: string, pathname: string): boolean {
   return backendRoutes.some((route) => route.method === method && route.path.test(pathname));
 }
 
-function normalizeBackendOrigin(value: string, allowLocalHttp: boolean): URL {
-  let origin: URL;
-  try {
-    origin = new URL(value);
-  } catch {
-    throw new WorkerConfigurationError("BACKEND_ORIGIN must be a valid URL");
-  }
-
-  const localHttp = allowLocalHttp && origin.protocol === "http:" && isLocalHostname(origin.hostname);
-  if (origin.protocol !== "https:" && !localHttp) {
-    throw new WorkerConfigurationError("BACKEND_ORIGIN must use HTTPS outside local development");
-  }
-  if (origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
-    throw new WorkerConfigurationError("BACKEND_ORIGIN must be an origin without credentials or a path");
-  }
-  return origin;
-}
-
 function safeIdentityHeader(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -186,7 +167,7 @@ function safeIdentityHeader(value: unknown): string | null {
   return safe || null;
 }
 
-function buildUpstreamHeaders(request: Request, identity: JWTPayload, apiKey: string): Headers {
+function buildUpstreamHeaders(request: Request, identity: JWTPayload): Headers {
   const headers = new Headers(request.headers);
   for (const name of [
     "authorization",
@@ -206,7 +187,6 @@ function buildUpstreamHeaders(request: Request, identity: JWTPayload, apiKey: st
     headers.delete(name);
   }
 
-  headers.set("X-API-Key", apiKey);
   const subject = safeIdentityHeader(identity.sub);
   const email = safeIdentityHeader(identity.email);
   if (subject) {
@@ -231,24 +211,9 @@ async function proxyBackend(request: Request, env: Env, identity: JWTPayload): P
     return jsonError(requestUrl, 404, "route_not_found", "The API route is not exposed by the edge proxy");
   }
 
-  let backendOrigin: URL;
-  let apiKey: string;
-  try {
-    backendOrigin = normalizeBackendOrigin(
-      requiredEnv(env.BACKEND_ORIGIN, "BACKEND_ORIGIN"),
-      canBypassAccess(requestUrl, env),
-    );
-    apiKey = requiredEnv(env.BACKEND_API_KEY, "BACKEND_API_KEY");
-  } catch (error) {
-    if (error instanceof WorkerConfigurationError) {
-      return jsonError(requestUrl, 503, "worker_not_configured", error.message);
-    }
-    throw error;
-  }
-
-  const upstreamUrl = new URL(`${requestUrl.pathname}${requestUrl.search}`, backendOrigin);
+  const upstreamUrl = new URL(`${requestUrl.pathname}${requestUrl.search}`, "https://voice-agent-api.internal");
   const init: RequestInit = {
-    headers: buildUpstreamHeaders(request, identity, apiKey),
+    headers: buildUpstreamHeaders(request, identity),
     method,
     redirect: "manual",
   };
@@ -258,7 +223,7 @@ async function proxyBackend(request: Request, env: Env, identity: JWTPayload): P
 
   let upstream: Response;
   try {
-    upstream = await fetch(upstreamUrl, init);
+    upstream = await env.API.fetch(new Request(upstreamUrl, init));
   } catch {
     return jsonError(requestUrl, 502, "backend_unavailable", "The backend could not be reached");
   }

@@ -65,31 +65,14 @@ The Python AI Agent should be running on:
 http://127.0.0.1:8001
 ```
 
-The local Qwen TTS service should be running on:
-
-```text
-http://127.0.0.1:8002
-```
-
 AI Agent chat calls are bounded by:
 
 ```text
 AI_AGENT_CHAT_TIMEOUT_MS=180000
 ```
 
-TTS calls are controlled by:
-
-```text
-TTS_ENABLED=true
-TTS_SERVICE_URL=http://127.0.0.1:8002
-TTS_REQUEST_TIMEOUT_MS=180000
-TTS_DEFAULT_SPEAKER=Vivian
-```
-
-`POST /api/chat` returns the text reply as `reply`. When the request includes
-`include_speech=true` and TTS succeeds, it also returns `speech.audio_url`,
-which points to the generated Qwen-TTS WAV file. Only `Vivian` and `Uncle_Fu`
-are accepted as `tts_speaker` values.
+`POST /api/chat` returns text only. Vapi owns ASR and TTS for phone calls and
+passes transcripts into the backend conversation flow.
 
 The backend treats ai-agent `/chat` output as model candidates only. Field validation, correction handling, `missing_fields`, `is_complete`, `next_action`, `entry_time`, persistence, and notifications are owned here.
 
@@ -185,6 +168,4 @@ GET  /api/notifications
 user_message   required string, 1-1000 characters
 session_id     optional UUID
 max_new_tokens optional integer, 32-768; frontend and ai-agent default to 192
-include_speech optional boolean
-tts_speaker    optional enum, Vivian or Uncle_Fu
 ```

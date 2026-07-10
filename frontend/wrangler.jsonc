@@ -10,10 +10,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/*", "!/assets/*"]
   },
+  "services": [
+    {
+      "binding": "API",
+      "service": "voice-agent-api"
+    }
+  ],
   "secrets": {
     "required": [
-      "BACKEND_ORIGIN",
-      "BACKEND_API_KEY",
       "ACCESS_TEAM_DOMAIN",
       "ACCESS_AUD"
     ]

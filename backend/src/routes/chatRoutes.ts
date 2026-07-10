@@ -17,17 +17,14 @@ const chatBodySchema = {
       minLength: 1,
       maxLength: 1000,
     },
+    channel: {
+      type: "string",
+      enum: ["chat", "voice", "telephony"],
+    },
     max_new_tokens: {
       type: "integer",
       minimum: 32,
       maximum: 768,
-    },
-    include_speech: {
-      type: "boolean",
-    },
-    tts_speaker: {
-      type: "string",
-      enum: ["Vivian", "Uncle_Fu"],
     },
   },
 } as const;

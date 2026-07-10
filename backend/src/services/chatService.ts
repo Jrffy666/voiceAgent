@@ -6,14 +6,18 @@ import {
   resolveVisitorNextAction,
   shouldCompleteRegistration,
 } from "../domain/visitorTurnPolicy";
+import {
+  buildTelephonyCompletionReply,
+  buildTelephonyMissingFieldsReply,
+  buildTelephonyRejectedFieldReply,
+} from "../domain/telephonyDialoguePolicy";
 import type { NotificationSender } from "../adapters/notifications";
-import type { TtsSpeechResult } from "../clients/ttsClient";
+import type { ChatRepository } from "../db/repositoryContracts";
 import type {
   AiAgentChatRequest,
   AiAgentChatResponse,
   ApiChatRequestBody,
   ChatTurn,
-  ConversationTurnRow,
   GuardNotificationRow,
   VisitorFields,
   VisitorRegistrationRow,
@@ -74,68 +78,16 @@ export interface ChatServiceResult {
   latency_ms: number;
   model_id?: string | null;
   model_device?: string | null;
-  speech?: TtsSpeechResult | null;
 }
 
 export interface AiAgentLike {
   chat(payload: AiAgentChatRequest): Promise<AiAgentChatResponse>;
 }
 
-export interface TtsLike {
-  synthesize(input: { text: string; speaker?: string | null; instruct?: string | null }): Promise<TtsSpeechResult>;
-}
+export type { ChatRepository } from "../db/repositoryContracts";
 
-export interface ChatRepository {
-  createSession(sessionId?: string): Promise<VisitorSessionRow>;
-  getSession(sessionId: string): Promise<VisitorSessionRow | null>;
-  getSessionFields(session: VisitorSessionRow): VisitorFields;
-  getRecentHistory(sessionId: string, turnLimit?: number): Promise<ChatTurn[]>;
-  getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null>;
-  markSessionFailed(sessionId: string, failureReason: string): Promise<void>;
-  updateSession(input: {
-    sessionId: string;
-    status: "collecting" | "completed" | "cancelled" | "failed";
-    fields: VisitorFields;
-    modelId?: string | null;
-    modelDevice?: string | null;
-    failureReason?: string | null;
-  }): Promise<void>;
-  createRegistration(input: {
-    sessionId: string;
-    fields: Required<Pick<VisitorFields, "plate_number" | "target_company" | "phone" | "visit_reason" | "entry_time">> &
-      Pick<VisitorFields, "visitor_name" | "plate_region_type" | "plate_verification_note">;
-  }): Promise<VisitorRegistrationRow>;
-  createNotification(input: {
-    registrationId: string;
-    sessionId: string;
-    channel: string;
-    message: string;
-    status: "pending" | "sent" | "failed";
-    failureReason?: string | null;
-    sentAt?: string | null;
-  }): Promise<GuardNotificationRow>;
-  updateNotificationStatus(input: {
-    notificationId: string;
-    status: "sent" | "failed";
-    failureReason?: string | null;
-    sentAt?: string | null;
-  }): Promise<GuardNotificationRow>;
-  insertConversationTurn(input: {
-    sessionId: string;
-    userMessage: string;
-    agentReply: string;
-    fields: VisitorFields;
-    missingFields: string[];
-    fieldConfidence: Record<string, number>;
-    rejectedFields: Record<string, string>;
-    nextAction?: string | null;
-    rawModelOutput?: string | null;
-    modelId?: string | null;
-    latencyMs?: number | null;
-  }): Promise<ConversationTurnRow>;
-  listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]>;
-  transaction<T>(callback: (repository: ChatRepository) => Promise<T>): Promise<T>;
-  withSessionLock<T>(sessionId: string, callback: (repository: ChatRepository) => Promise<T>): Promise<T>;
+export interface NotificationQueueLike {
+  enqueue(notificationId: string): Promise<void>;
 }
 
 export class ChatService {
@@ -143,12 +95,7 @@ export class ChatService {
     private readonly repository: ChatRepository,
     private readonly aiAgentClient: AiAgentLike,
     private readonly notificationSender: NotificationSender,
-    private readonly ttsClient?: TtsLike | null,
-    private readonly ttsOptions: { enabled: boolean; defaultSpeaker: string; defaultInstruct: string } = {
-      enabled: false,
-      defaultSpeaker: "Vivian",
-      defaultInstruct: "",
-    },
+    private readonly notificationQueue: NotificationQueueLike | null = null,
   ) {}
 
   async handleChat(body: ApiChatRequestBody): Promise<ChatServiceResult> {
@@ -163,7 +110,11 @@ export class ChatService {
         )
       : await this.handleChatWithRepository(this.repository, body, userMessage);
 
-    return this.attachSpeech(result, body.include_speech === true, body.tts_speaker);
+    const notification = await this.deliverNotification(result);
+    return {
+      ...result,
+      notification,
+    };
   }
 
   private async handleChatWithRepository(
@@ -241,51 +192,44 @@ export class ChatService {
       nextAction: backendNextAction,
       history,
       fields: validatedFields,
+      channel: body.channel,
     });
 
-    const result = await repository.transaction(async (transactionRepository) => {
-      let finalFields = validatedFields;
-      let registration: VisitorRegistrationRow | null = null;
-      let notification: GuardNotificationRow | null = null;
-      let guardMessage: string | null = null;
+    let finalFields = validatedFields;
+    let guardMessage: string | null = null;
+    if (shouldCreateRegistration) {
+      const existingRegistration = await repository.getRegistrationBySession(session.session_id);
+      finalFields = withEntryTime(validatedFields, existingRegistration?.entry_time ?? nowChinaTimeText());
+      guardMessage = buildGuardMessage(finalFields);
+    }
 
-      if (shouldCreateRegistration) {
-        const existingRegistration = await transactionRepository.getRegistrationBySession(session.session_id);
-        const entryTime = existingRegistration?.entry_time ?? nowChinaTimeText();
-        finalFields = withEntryTime(validatedFields, entryTime);
-        guardMessage = buildGuardMessage(finalFields);
-        registration = await transactionRepository.createRegistration({
-          sessionId: session.session_id,
-          fields: {
-            visitor_name: finalFields.visitor_name ?? null,
-            plate_number: finalFields.plate_number!,
-            plate_region_type: finalFields.plate_region_type ?? "mainland",
-            plate_verification_note: finalFields.plate_verification_note ?? null,
-            target_company: finalFields.target_company!,
-            phone: finalFields.phone!,
-            visit_reason: finalFields.visit_reason!,
-            entry_time: finalFields.entry_time!,
-          },
-        });
-        notification = await transactionRepository.createNotification({
-          registrationId: registration.registration_id,
-          sessionId: session.session_id,
-          channel: this.notificationSender.channel,
-          message: guardMessage,
-          status: "pending",
-          sentAt: null,
-        });
-      }
-
-      await transactionRepository.updateSession({
+    const committed = await repository.commitChatTurn({
+      session: {
         sessionId: session.session_id,
         status: sessionStatus,
         fields: finalFields,
         modelId: aiResponse.model_id,
         modelDevice: aiResponse.model_device,
-      });
-
-      await transactionRepository.insertConversationTurn({
+      },
+      registration: shouldCreateRegistration
+        ? {
+            fields: {
+              visitor_name: finalFields.visitor_name ?? null,
+              plate_number: finalFields.plate_number!,
+              plate_region_type: finalFields.plate_region_type ?? "mainland",
+              plate_verification_note: finalFields.plate_verification_note ?? null,
+              target_company: finalFields.target_company!,
+              phone: finalFields.phone!,
+              visit_reason: finalFields.visit_reason!,
+              entry_time: finalFields.entry_time!,
+            },
+            notification: {
+              channel: this.notificationSender.channel,
+              message: guardMessage!,
+            },
+          }
+        : null,
+      turn: {
         sessionId: session.session_id,
         userMessage,
         agentReply: finalReply,
@@ -297,81 +241,65 @@ export class ChatService {
         rawModelOutput: aiResponse.raw_model_output,
         modelId: aiResponse.model_id,
         latencyMs: aiResponse.latency_ms,
-      });
-
-      return {
-        session_id: session.session_id,
-        session_status: sessionStatus,
-        reply: finalReply,
-        fields: finalFields,
-        missing_fields: shouldCreateRegistration ? [] : missingFields,
-        is_complete: shouldCreateRegistration,
-        next_action: backendNextAction,
-        guard_message: guardMessage,
-        registration,
-        notification,
-        rejected_fields: validation.rejected,
-        field_confidence: validation.confidence,
-        latency_ms: aiResponse.latency_ms,
-        model_id: aiResponse.model_id,
-        model_device: aiResponse.model_device,
-      };
+      },
     });
 
-    if (result.notification && result.guard_message) {
+    return {
+      session_id: session.session_id,
+      session_status: sessionStatus,
+      reply: finalReply,
+      fields: finalFields,
+      missing_fields: shouldCreateRegistration ? [] : missingFields,
+      is_complete: shouldCreateRegistration,
+      next_action: backendNextAction,
+      guard_message: guardMessage,
+      registration: committed.registration,
+      notification: committed.notification,
+      rejected_fields: validation.rejected,
+      field_confidence: validation.confidence,
+      latency_ms: aiResponse.latency_ms,
+      model_id: aiResponse.model_id,
+      model_device: aiResponse.model_device,
+    };
+  }
+
+  private async deliverNotification(result: ChatServiceResult): Promise<GuardNotificationRow | null> {
+    if (!result.notification || !result.guard_message) {
+      return result.notification ?? null;
+    }
+
+    if (this.notificationQueue) {
+      try {
+        await this.notificationQueue.enqueue(result.notification.notification_id);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            event: "notification_enqueue_failed",
+            notification_id: result.notification.notification_id,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+      return result.notification;
+    }
+
+    try {
       const sendResult = await this.notificationSender.send({
         message: result.guard_message,
       });
-      result.notification = await repository.updateNotificationStatus({
+      return await this.repository.updateNotificationStatus({
         notificationId: result.notification.notification_id,
         status: sendResult.status,
         failureReason: sendResult.failureReason ?? null,
         sentAt: sendResult.status === "sent" ? (sendResult.sentAt ?? nowChinaTimeText()) : null,
       });
-    }
-
-    return result;
-  }
-
-  private async attachSpeech(
-    result: ChatServiceResult,
-    includeSpeech: boolean,
-    speaker?: string | null,
-  ): Promise<ChatServiceResult> {
-    if (!includeSpeech || !this.ttsOptions.enabled || !this.ttsClient || !result.reply.trim()) {
-      return {
-        ...result,
-        speech: null,
-      };
-    }
-
-    try {
-      const speech = await this.ttsClient.synthesize({
-        text: result.reply,
-        speaker: speaker || this.ttsOptions.defaultSpeaker,
-        instruct: this.ttsOptions.defaultInstruct,
-      });
-      return {
-        ...result,
-        speech,
-      };
     } catch (error) {
-      return {
-        ...result,
-        speech: {
-          ok: false,
-          provider: "qwen3-tts",
-          model_id: "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
-          speaker: speaker || this.ttsOptions.defaultSpeaker,
-          language: "Chinese",
-          audio_url: "",
-          sample_rate: 0,
-          duration_sec: 0,
-          latency_ms: 0,
-          cached: false,
-          error: error instanceof Error ? error.message : "TTS synthesis failed",
-        },
-      };
+      return this.repository.updateNotificationStatus({
+        notificationId: result.notification.notification_id,
+        status: "failed",
+        failureReason: error instanceof Error ? error.message : "Notification delivery failed",
+        sentAt: null,
+      });
     }
   }
 
@@ -383,7 +311,21 @@ export class ChatService {
     nextAction?: string | null;
     history: ChatTurn[];
     fields: VisitorFields;
+    channel?: ApiChatRequestBody["channel"];
   }): string {
+    if (input.channel === "telephony") {
+      const rejectedReply = buildTelephonyRejectedFieldReply(input.rejectedFields);
+      if (rejectedReply) {
+        return rejectedReply;
+      }
+      if (input.nextAction === "send_guard_message") {
+        return buildTelephonyCompletionReply(input.fields);
+      }
+      if (input.nextAction === "ask_missing_info" && input.missingFields.length > 0) {
+        return buildTelephonyMissingFieldsReply(input.missingFields);
+      }
+    }
+
     const rejectedReply = this.buildRejectedFieldsReply(input.sessionId, input.rejectedFields, input.history);
     if (rejectedReply) {
       return rejectedReply;

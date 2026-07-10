@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node", "@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": [
+    "worker-configuration.d.ts",
+    "src/worker/**/*.ts",
+    "src/db/d1Repository.ts",
+    "src/db/repositoryContracts.ts",
+    "src/services/**/*.ts",
+    "src/clients/**/*.ts",
+    "src/adapters/notifications/**/*.ts",
+    "src/domain/**/*.ts",
+    "src/telephony/**/*.ts",
+    "src/types.ts",
+    "src/utils/**/*.ts",
+    "test/**/*.ts",
+    "vitest.config.mts"
+  ],
+  "exclude": []
+}
