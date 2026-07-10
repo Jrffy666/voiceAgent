@@ -1,171 +1,72 @@
 # Backend
 
-TypeScript + Fastify orchestration layer for the VoiceAgent demo.
+Cloudflare-first backend for the VoiceAgent visitor registration system.
 
-## Responsibilities
+## Production architecture
 
-- Own visitor sessions and persistence.
-- Call the Python `ai-agent` over HTTP.
-- Generate the backend-owned `entry_time` after required visitor fields are complete.
-- Save conversation turns, registrations, and guard notification records.
-- Expose REST APIs for the frontend dashboard.
-- Use PostgreSQL for concurrent persistence.
-- Store generated timestamps as China standard time (`Asia/Shanghai`) text: `YYYY-MM-DD HH:mm:ss`.
+The production voice path is split into two Workers:
 
-## Database
+1. `voice-agent-vapi-ingress` is public. It authenticates Vapi webhooks, limits and parses request bodies, normalizes Vapi events, and calls Core through a Service Binding. It has no D1, Queue, or WeCom binding.
+2. `voice-agent-api` is private (`workers_dev: false`). It validates visitor fields, writes D1 transactions, records call lifecycle events, publishes notification jobs, serves dashboard APIs, and consumes the notification Queue.
 
-Default connection:
+Vapi owns production ASR, TTS, and conversational model execution. The cloud Core does not depend on the local Python/Qwen service. The legacy `/api/chat` and model routes remain available for local testing only and return `503` while `AI_AGENT_ENABLED=false`.
 
-```text
-postgres://voice_agent:voice_agent@127.0.0.1:55432/voice_agent
-```
+Persistent data is stored in D1. Enterprise WeChat delivery uses a Queue-backed outbox plus a scheduled recovery scan, so a transient Queue or webhook failure does not create a second visitor registration.
 
-Optional local PostgreSQL through Docker:
+## Cloud responsibilities
 
-```powershell
-docker compose -f ..\docker-compose.postgres.yml up -d
-```
+- Authenticate and normalize Vapi server events.
+- Validate plate number, target company, phone number, and visit reason again on the backend.
+- Generate the backend-owned China-time `entry_time`.
+- Deduplicate by Vapi `toolCallId` and by visitor session.
+- Atomically create the registration, pending notification, completed session, and Vapi receipt.
+- Deliver WeCom notifications asynchronously with retry recovery.
+- Expose query APIs to the Cloudflare-hosted frontend through a Service Binding.
 
-Or use the installed local PostgreSQL binaries without Docker:
+Local GPU inference, audio transcoding, and real-time media transport are deliberately outside the Worker runtime. Vapi now owns those parts. The Node/Fastify/PostgreSQL entry point is retained as a local compatibility path, not as the production cloud backend.
 
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File ..\scripts\init_local_postgres.ps1
-```
-
-For later runs:
-
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File ..\scripts\start_local_postgres.ps1
-```
-
-Initialize the schema:
-
-```powershell
-npm.cmd run db:init
-```
-
-Schema initialization is explicit. The backend does not create or update tables during normal startup.
-
-## Run
+## Commands
 
 ```powershell
 npm.cmd install
-npm.cmd run dev
+npm.cmd run typecheck
+npm.cmd run typecheck:worker
+npm.cmd run typecheck:vapi-worker
+npm.cmd run test:d1
+npm.cmd run test:vapi
 ```
 
-The default server listens on:
+Run Workers locally:
+
+```powershell
+npm.cmd run dev:worker
+npm.cmd run dev:vapi-worker
+```
+
+Regenerate binding types after editing a Wrangler configuration:
+
+```powershell
+npm.cmd run types:worker
+npm.cmd run types:vapi-worker
+```
+
+## Configuration
+
+Core configuration is in `wrangler.jsonc`. Vapi ingress configuration is in `wrangler.vapi.jsonc`.
+
+Required production secrets:
+
+- Core: `WECOM_WEBHOOK_URL`
+- Vapi ingress: `VAPI_WEBHOOK_SECRET`
+
+Do not commit either value. For optional local AI testing, place these overrides in an untracked `.dev.vars` file:
 
 ```text
-http://127.0.0.1:3000
+AI_AGENT_ENABLED=true
+AI_AGENT_URL=http://127.0.0.1:8001
+AI_AGENT_TIMEOUT_MS=180000
 ```
 
-The Python AI Agent should be running on:
+The main dashboard APIs remain under `/api/*`. The `/internal/vapi/*` routes are reachable only through Service Bindings and are not exposed by the frontend proxy.
 
-```text
-http://127.0.0.1:8001
-```
-
-AI Agent chat calls are bounded by:
-
-```text
-AI_AGENT_CHAT_TIMEOUT_MS=180000
-```
-
-`POST /api/chat` returns text only. Vapi owns ASR and TTS for phone calls and
-passes transcripts into the backend conversation flow.
-
-The backend treats ai-agent `/chat` output as model candidates only. Field validation, correction handling, `missing_fields`, `is_complete`, `next_action`, `entry_time`, persistence, and notifications are owned here.
-
-## Security
-
-Local development defaults to:
-
-```text
-AUTH_MODE=dev
-```
-
-In staging or production, require an API key:
-
-```text
-AUTH_MODE=api_key
-BACKEND_API_KEY=<strong-secret>
-```
-
-Clients must then send either:
-
-```text
-X-API-Key: <strong-secret>
-```
-
-or:
-
-```text
-Authorization: Bearer <strong-secret>
-```
-
-CORS is controlled by:
-
-```text
-ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
-```
-
-Rate limiting is controlled by:
-
-```text
-RATE_LIMIT_MAX=120
-RATE_LIMIT_WINDOW=1 minute
-```
-
-`/live`, `/ready`, and `/health` remain public so process managers and load balancers can check service state.
-
-## Notifications
-
-Local development defaults to a local notification sender:
-
-```text
-NOTIFICATION_CHANNEL=local_console
-```
-
-To send real Enterprise WeChat / WeCom group robot messages, set:
-
-```text
-NOTIFICATION_CHANNEL=wecom_webhook
-WECOM_WEBHOOK_URL=<group-robot-webhook-url>
-```
-
-Do not commit a real `WECOM_WEBHOOK_URL`. Keep it in the local process environment or an untracked local env file.
-
-When a registration is complete, the backend creates a `guard_notifications` row as `pending`, sends the message through the configured sender, then updates the row to `sent` or `failed` with `failure_reason`.
-
-Failed or interrupted notification sends are retried by the backend outbox worker:
-
-```text
-NOTIFICATION_RETRY_INTERVAL_MS=30000
-NOTIFICATION_RETRY_BATCH_SIZE=20
-NOTIFICATION_RETRY_DELAY_SECONDS=60
-```
-
-Set `NOTIFICATION_RETRY_INTERVAL_MS=0` to disable the worker.
-
-## APIs
-
-```text
-GET  /live
-GET  /ready
-GET  /health
-POST /api/chat
-GET  /api/sessions
-GET  /api/sessions/:sessionId
-GET  /api/registrations
-GET  /api/notifications
-```
-
-`/live` only checks that the backend process is running. `/ready` and `/health` check PostgreSQL schema readiness and AI Agent model readiness.
-
-`POST /api/chat` validates requests at runtime:
-
-```text
-user_message   required string, 1-1000 characters
-session_id     optional UUID
-max_new_tokens optional integer, 32-768; frontend and ai-agent default to 192
-```
+See [VAPI_DEPLOYMENT.md](./VAPI_DEPLOYMENT.md) for migration, deployment, and Vapi dashboard setup.

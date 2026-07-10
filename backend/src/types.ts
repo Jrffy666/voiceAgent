@@ -130,6 +130,18 @@ export interface GuardNotificationRow {
   sent_at: string | null;
 }
 
+export interface VapiToolCallRow {
+  tool_call_id: string;
+  provider_call_id: string;
+  call_id: string;
+  session_id: string;
+  tool_name: string;
+  request_fingerprint: string;
+  response_json: string;
+  registration_id: string;
+  created_at: string;
+}
+
 export interface ApiChatRequestBody {
   session_id?: string;
   user_message?: string;

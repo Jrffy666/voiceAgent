@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "voice-agent-vapi-ingress",
+  "main": "src/vapi/worker.ts",
+  "compatibility_date": "2026-07-10",
+  "workers_dev": true,
+  "preview_urls": false,
+  "services": [
+    {
+      "binding": "CORE",
+      "service": "voice-agent-api"
+    }
+  ],
+  "vars": {
+    "VAPI_REGISTRATION_TOOL_NAME": "submit_visitor_registration"
+  },
+  "secrets": {
+    "required": ["VAPI_WEBHOOK_SECRET"]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

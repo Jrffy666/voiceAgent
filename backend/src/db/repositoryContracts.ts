@@ -7,6 +7,7 @@ import type {
   VisitorFields,
   VisitorRegistrationRow,
   VisitorSessionRow,
+  VapiToolCallRow,
 } from "../types";
 import type { TelephonyRepository } from "../telephony/repository";
 
@@ -105,6 +106,45 @@ export interface NotificationDeliveryRepository {
     failureReason?: string | null;
     sentAt?: string | null;
   }): Promise<GuardNotificationRow>;
+}
+
+export interface CommitStructuredRegistrationInput {
+  toolCall: {
+    toolCallId: string;
+    providerCallId: string;
+    callId: string;
+    sessionId: string;
+    toolName: string;
+    requestFingerprint: string;
+    responseJson: string;
+  };
+  registration: {
+    registrationId: string;
+    fields: RegistrationFields;
+  };
+  notification: {
+    notificationId: string;
+    channel: string;
+    message: string;
+  };
+}
+
+export interface StructuredRegistrationRepository {
+  getVapiToolCall(toolCallId: string): Promise<VapiToolCallRow | null>;
+  getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null>;
+  getNotificationByRegistration(registrationId: string): Promise<GuardNotificationRow | null>;
+  commitStructuredRegistration(input: CommitStructuredRegistrationInput): Promise<{
+    registration: VisitorRegistrationRow;
+    notification: GuardNotificationRow;
+    receipt: VapiToolCallRow;
+  }>;
+  recordStructuredRegistrationReceipt(input: CommitStructuredRegistrationInput["toolCall"] & {
+    registrationId: string;
+  }): Promise<VapiToolCallRow>;
+  withStructuredRegistrationLock<T>(
+    sessionId: string,
+    callback: (repository: StructuredRegistrationRepository) => Promise<T>,
+  ): Promise<T>;
 }
 
 export interface AppRepository

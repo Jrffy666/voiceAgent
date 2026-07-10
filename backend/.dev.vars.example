@@ -1,0 +1,10 @@
+# Used by the Core Worker during local development.
+WECOM_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=replace-me
+
+# Used by the Vapi ingress Worker. Configure the same value in a Vapi Bearer credential.
+VAPI_WEBHOOK_SECRET=replace-with-a-long-random-secret
+
+# Optional legacy local AI routes. Production keeps AI_AGENT_ENABLED=false.
+AI_AGENT_ENABLED=true
+AI_AGENT_URL=http://127.0.0.1:8001
+AI_AGENT_TIMEOUT_MS=180000

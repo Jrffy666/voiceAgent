@@ -22,5 +22,5 @@
     "test/**/*.ts",
     "vitest.config.mts"
   ],
-  "exclude": []
+  "exclude": ["src/adapters/notifications/index.ts", "src/vapi/worker.ts"]
 }

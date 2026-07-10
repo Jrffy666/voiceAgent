@@ -11,7 +11,7 @@ import {
   buildTelephonyMissingFieldsReply,
   buildTelephonyRejectedFieldReply,
 } from "../domain/telephonyDialoguePolicy";
-import type { NotificationSender } from "../adapters/notifications";
+import type { NotificationSender } from "../adapters/notifications/notificationSender";
 import type { ChatRepository } from "../db/repositoryContracts";
 import type {
   AiAgentChatRequest,

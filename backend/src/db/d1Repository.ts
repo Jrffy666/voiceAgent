@@ -18,12 +18,15 @@ import type {
   VisitorFields,
   VisitorRegistrationRow,
   VisitorSessionRow,
+  VapiToolCallRow,
 } from "../types";
 import { parseJson, stringifyJson } from "../utils/json";
 import type {
   AppRepository,
   CommitChatTurnInput,
   CommitChatTurnResult,
+  CommitStructuredRegistrationInput,
+  StructuredRegistrationRepository,
 } from "./repositoryContracts";
 
 type D1Client = Pick<D1DatabaseSession, "prepare" | "batch">;
@@ -53,7 +56,7 @@ export class D1Repository implements AppRepository {
     this.client = database.withSession("first-primary");
   }
 
-  async withSessionLock<T>(sessionId: string, callback: (repository: AppRepository) => Promise<T>): Promise<T> {
+  private async withSessionLease<T>(sessionId: string, callback: () => Promise<T>): Promise<T> {
     const ownerToken = crypto.randomUUID();
     const deadline = Date.now() + 10_000;
     const leaseMs = 240_000;
@@ -76,7 +79,7 @@ export class D1Repository implements AppRepository {
       );
       if (acquired?.owner_token === ownerToken) {
         try {
-          return await callback(this);
+          return await callback();
         } finally {
           await this.run(
             "DELETE FROM session_locks WHERE session_id = ? AND owner_token = ?",
@@ -88,6 +91,17 @@ export class D1Repository implements AppRepository {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error(`Session is busy: ${sessionId}`);
+  }
+
+  async withSessionLock<T>(sessionId: string, callback: (repository: AppRepository) => Promise<T>): Promise<T> {
+    return this.withSessionLease(sessionId, () => callback(this));
+  }
+
+  async withStructuredRegistrationLock<T>(
+    sessionId: string,
+    callback: (repository: StructuredRegistrationRepository) => Promise<T>,
+  ): Promise<T> {
+    return this.withSessionLease(sessionId, () => callback(this));
   }
 
   async createSession(sessionId = crypto.randomUUID()): Promise<VisitorSessionRow> {
@@ -133,6 +147,116 @@ export class D1Repository implements AppRepository {
       "SELECT * FROM visitor_registrations WHERE session_id = ?",
       sessionId,
     );
+  }
+
+  async getVapiToolCall(toolCallId: string): Promise<VapiToolCallRow | null> {
+    return this.first<VapiToolCallRow>("SELECT * FROM vapi_tool_calls WHERE tool_call_id = ?", toolCallId);
+  }
+
+  async commitStructuredRegistration(input: CommitStructuredRegistrationInput): Promise<{
+    registration: VisitorRegistrationRow;
+    notification: GuardNotificationRow;
+    receipt: VapiToolCallRow;
+  }> {
+    const now = nowChinaTimeText();
+    const fields = input.registration.fields;
+    await this.client.batch([
+      this.client
+        .prepare(
+          `INSERT INTO visitor_registrations (
+             registration_id, session_id, visitor_name, plate_number, plate_region_type,
+             plate_verification_note, target_company, phone, visit_reason, entry_time,
+             status, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`,
+        )
+        .bind(
+          input.registration.registrationId,
+          input.toolCall.sessionId,
+          fields.visitor_name ?? null,
+          fields.plate_number,
+          fields.plate_region_type ?? "mainland",
+          fields.plate_verification_note ?? null,
+          fields.target_company,
+          fields.phone,
+          fields.visit_reason,
+          fields.entry_time,
+          now,
+          now,
+        ),
+      this.client
+        .prepare(
+          `INSERT INTO guard_notifications (
+             notification_id, registration_id, session_id, channel, message, status, created_at
+           ) VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+        )
+        .bind(
+          input.notification.notificationId,
+          input.registration.registrationId,
+          input.toolCall.sessionId,
+          input.notification.channel,
+          input.notification.message,
+          now,
+        ),
+      this.client
+        .prepare(
+          `UPDATE visitor_sessions SET
+             status = 'completed', current_fields_json = ?, last_activity_at = ?,
+             completed_at = COALESCE(completed_at, ?), failure_reason = NULL, updated_at = ?
+           WHERE session_id = ?`,
+        )
+        .bind(stringifyJson(fields), now, now, now, input.toolCall.sessionId),
+      this.client
+        .prepare(
+          `INSERT INTO vapi_tool_calls (
+             tool_call_id, provider_call_id, call_id, session_id, tool_name,
+             request_fingerprint, response_json, registration_id, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          input.toolCall.toolCallId,
+          input.toolCall.providerCallId,
+          input.toolCall.callId,
+          input.toolCall.sessionId,
+          input.toolCall.toolName,
+          input.toolCall.requestFingerprint,
+          input.toolCall.responseJson,
+          input.registration.registrationId,
+          now,
+        ),
+    ]);
+
+    const [registration, notification, receipt] = await Promise.all([
+      this.getRegistrationBySession(input.toolCall.sessionId),
+      this.getNotificationByRegistration(input.registration.registrationId),
+      this.getVapiToolCall(input.toolCall.toolCallId),
+    ]);
+    if (!registration || !notification || !receipt) {
+      throw new Error(`Structured registration could not be loaded: ${input.toolCall.toolCallId}`);
+    }
+    return { registration, notification, receipt };
+  }
+
+  async recordStructuredRegistrationReceipt(
+    input: CommitStructuredRegistrationInput["toolCall"] & { registrationId: string },
+  ): Promise<VapiToolCallRow> {
+    await this.run(
+      `INSERT INTO vapi_tool_calls (
+         tool_call_id, provider_call_id, call_id, session_id, tool_name,
+         request_fingerprint, response_json, registration_id, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      input.toolCallId,
+      input.providerCallId,
+      input.callId,
+      input.sessionId,
+      input.toolName,
+      input.requestFingerprint,
+      input.responseJson,
+      input.registrationId,
+      nowChinaTimeText(),
+    );
+    const receipt = await this.getVapiToolCall(input.toolCallId);
+    if (!receipt) throw new Error(`Structured registration receipt could not be loaded: ${input.toolCallId}`);
+    return receipt;
   }
 
   async markSessionFailed(sessionId: string, failureReason: string): Promise<void> {
@@ -507,39 +631,55 @@ export class D1Repository implements AppRepository {
     const patch = deriveTelephonyCallPatch(call, input);
     const eventId = crypto.randomUUID();
     const now = nowChinaTimeText();
-    await this.client.batch([
-      this.client
-        .prepare(
-          `INSERT INTO telephony_events (
-             event_id, call_id, provider_event_id, event_type, occurred_at, raw_payload_json, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(eventId, input.callId, input.providerEventId, input.eventType, input.occurredAt, input.rawPayloadJson, now),
-      this.client
-        .prepare(
-          `UPDATE telephony_calls SET status = COALESCE(?, status),
-             answered_at = COALESCE(answered_at, ?), agent_first_audio_at = COALESCE(agent_first_audio_at, ?),
-             notification_sent_at = COALESCE(notification_sent_at, ?), ended_at = COALESCE(ended_at, ?),
-             duration_ms = COALESCE(duration_ms, ?), hangup_cause = COALESCE(hangup_cause, ?),
-             failure_reason = COALESCE(failure_reason, ?),
-             last_event_at = CASE WHEN last_event_at < ? THEN ? ELSE last_event_at END,
-             updated_at = ? WHERE call_id = ?`,
-        )
-        .bind(
-          patch.status ?? null,
-          patch.answeredAt ?? null,
-          patch.agentFirstAudioAt ?? null,
-          patch.notificationSentAt ?? null,
-          patch.endedAt ?? null,
-          patch.durationMs ?? null,
-          patch.hangupCause ?? null,
-          patch.failureReason ?? null,
-          input.occurredAt,
-          input.occurredAt,
-          now,
-          input.callId,
-        ),
-    ]);
+    try {
+      await this.client.batch([
+        this.client
+          .prepare(
+            `INSERT INTO telephony_events (
+               event_id, call_id, provider_event_id, event_type, occurred_at, raw_payload_json, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(eventId, input.callId, input.providerEventId, input.eventType, input.occurredAt, input.rawPayloadJson, now),
+        this.client
+          .prepare(
+            `UPDATE telephony_calls SET status = COALESCE(?, status),
+               answered_at = COALESCE(answered_at, ?), agent_first_audio_at = COALESCE(agent_first_audio_at, ?),
+               notification_sent_at = COALESCE(notification_sent_at, ?), ended_at = COALESCE(ended_at, ?),
+               duration_ms = COALESCE(duration_ms, ?), hangup_cause = COALESCE(hangup_cause, ?),
+               failure_reason = COALESCE(failure_reason, ?),
+               last_event_at = CASE WHEN last_event_at < ? THEN ? ELSE last_event_at END,
+               updated_at = ? WHERE call_id = ?`,
+          )
+          .bind(
+            patch.status ?? null,
+            patch.answeredAt ?? null,
+            patch.agentFirstAudioAt ?? null,
+            patch.notificationSentAt ?? null,
+            patch.endedAt ?? null,
+            patch.durationMs ?? null,
+            patch.hangupCause ?? null,
+            patch.failureReason ?? null,
+            input.occurredAt,
+            input.occurredAt,
+            now,
+            input.callId,
+          ),
+      ]);
+    } catch (error) {
+      if (!isConstraintError(error)) throw error;
+      const raced = await this.first<TelephonyEventRow>(
+        "SELECT * FROM telephony_events WHERE call_id = ? AND provider_event_id = ?",
+        input.callId,
+        input.providerEventId,
+      );
+      if (!raced) throw error;
+      if (raced.event_type !== input.eventType) {
+        throw new TelephonyDomainError(409, "Provider event ID was already used for another event type");
+      }
+      const racedCall = await this.getTelephonyCall(input.callId);
+      if (!racedCall) throw new Error(`Telephony call disappeared after event race: ${input.callId}`);
+      return { call: racedCall, event: raced, created: false };
+    }
     const [updatedCall, event] = await Promise.all([
       this.getTelephonyCall(input.callId),
       this.first<TelephonyEventRow>("SELECT * FROM telephony_events WHERE event_id = ?", eventId),
@@ -626,7 +766,7 @@ export class D1Repository implements AppRepository {
     );
   }
 
-  private async getNotificationByRegistration(registrationId: string): Promise<GuardNotificationRow | null> {
+  async getNotificationByRegistration(registrationId: string): Promise<GuardNotificationRow | null> {
     return this.first<GuardNotificationRow>(
       "SELECT * FROM guard_notifications WHERE registration_id = ? ORDER BY created_at ASC LIMIT 1",
       registrationId,

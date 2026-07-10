@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": [
+    "vapi-worker-configuration.d.ts",
+    "src/vapi/**/*.ts",
+    "test-vapi/**/*.ts",
+    "vitest.vapi.config.mts"
+  ],
+  "exclude": []
+}

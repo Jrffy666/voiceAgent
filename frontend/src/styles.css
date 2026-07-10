@@ -226,6 +226,10 @@ textarea:disabled {
   background: var(--danger);
 }
 
+.statusPill.disabled .statusDot {
+  background: var(--soft);
+}
+
 .statusText {
   color: var(--muted);
   font-weight: 620;

@@ -1,4 +1,4 @@
-import type { NotificationSender } from "../adapters/notifications";
+import type { NotificationSender } from "../adapters/notifications/notificationSender";
 import type { NotificationDeliveryRepository } from "../db/repositoryContracts";
 import { nowChinaTimeText } from "../domain/fields";
 

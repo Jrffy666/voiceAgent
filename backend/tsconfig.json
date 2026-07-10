@@ -12,5 +12,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts"],
-  "exclude": ["src/worker/**/*.ts", "src/db/d1Repository.ts"]
+  "exclude": ["src/worker/**/*.ts", "src/vapi/worker.ts", "src/db/d1Repository.ts"]
 }

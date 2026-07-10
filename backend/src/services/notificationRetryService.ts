@@ -1,4 +1,4 @@
-import type { NotificationSender } from "../adapters/notifications";
+import type { NotificationSender } from "../adapters/notifications/notificationSender";
 import { nowChinaTimeText } from "../domain/fields";
 import type { GuardNotificationRow, NotificationStatus } from "../types";
 

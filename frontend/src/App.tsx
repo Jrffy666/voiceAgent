@@ -93,7 +93,9 @@ function dependencyState(value: boolean | undefined, offline: boolean): HealthSt
   return "unknown";
 }
 
-function statusLabel(state: HealthState): string {
+type DisplayHealthState = HealthState | "disabled";
+
+function statusLabel(state: DisplayHealthState): string {
   switch (state) {
     case "ok":
       return "在线";
@@ -101,6 +103,8 @@ function statusLabel(state: HealthState): string {
       return "未就绪";
     case "offline":
       return "离线";
+    case "disabled":
+      return "未启用";
     default:
       return "未知";
   }
@@ -183,7 +187,7 @@ function Sidebar({
   );
 }
 
-function StatusPill({ label, state, meta }: { label: string; state: HealthState; meta?: string }) {
+function StatusPill({ label, state, meta }: { label: string; state: DisplayHealthState; meta?: string }) {
   return (
     <div className={`statusPill ${state}`}>
       <span className="statusDot" />
@@ -210,8 +214,11 @@ function TopBar({
   subtitle: string;
 }) {
   const backend = healthState(health, offline);
-  const database = dependencyState(health?.dependencies?.database?.schema_ready, offline);
-  const aiAgent = dependencyState(health?.dependencies?.ai_agent?.ok, offline);
+  const database = dependencyState(health?.dependencies?.database?.ok, offline);
+  const aiAgent: DisplayHealthState =
+    !offline && health?.dependencies?.ai_agent?.status === "disabled"
+      ? "disabled"
+      : dependencyState(health?.dependencies?.ai_agent?.ok, offline);
 
   return (
     <header className="topbar">
@@ -984,7 +991,6 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
           sessionId,
           userMessage,
           maxNewTokens: 192,
-          includeSpeech: true,
         });
         setSessionId(result.session_id);
         setLastResult(result);

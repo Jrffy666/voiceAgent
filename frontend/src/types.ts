@@ -142,6 +142,7 @@ export interface BackendHealth {
   dependencies?: {
     database?: {
       type?: string;
+      ok?: boolean;
       timezone?: string;
       schema_ready?: boolean;
       missing?: string[];
