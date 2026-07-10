@@ -54,6 +54,9 @@ import type {
   VisitorSession,
 } from "./types";
 
+const demoDataEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_DATA === "true";
+const dashboardPollIntervalMs = 15_000;
+
 const emptySearch: RegistrationSearch = {
   plateNumber: "",
   phone: "",
@@ -1283,10 +1286,11 @@ function VoiceRegistrationPage({ onOpenRecords }: { onOpenRecords: (search: Regi
 }
 
 function pageFromPath(pathname: string): PageKey {
-  if (pathname === "/voice") {
+  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (normalizedPath === "/voice") {
     return "voice";
   }
-  if (pathname === "/agent") {
+  if (normalizedPath === "/agent") {
     return "agent";
   }
   return "records";
@@ -1339,10 +1343,17 @@ function App() {
       const registrationValues =
         registrationsResult.status === "fulfilled"
           ? filterRegistrations(registrationsResult.value, nextSearch)
-          : filterRegistrations(sampleRegistrations, nextSearch);
+          : demoDataEnabled
+            ? filterRegistrations(sampleRegistrations, nextSearch)
+            : [];
       const notificationValues =
-        notificationsResult.status === "fulfilled" ? notificationsResult.value : sampleNotifications;
-      const sessionValues = sessionsResult.status === "fulfilled" ? sessionsResult.value : sampleSessions;
+        notificationsResult.status === "fulfilled"
+          ? notificationsResult.value
+          : demoDataEnabled
+            ? sampleNotifications
+            : [];
+      const sessionValues =
+        sessionsResult.status === "fulfilled" ? sessionsResult.value : demoDataEnabled ? sampleSessions : [];
       const anyRejected = [healthResult, registrationsResult, notificationsResult, sessionsResult].some(
         (result) => result.status === "rejected",
       );
@@ -1352,7 +1363,13 @@ function App() {
       setNotifications(notificationValues);
       setSessions(sessionValues);
       setOffline(anyRejected);
-      setError(anyRejected ? "后端未完全就绪，当前显示本地预览数据或部分数据。" : null);
+      setError(
+        anyRejected
+          ? demoDataEnabled
+            ? "后端未完全就绪，当前显示演示数据或部分实时数据。"
+            : "后端未完全就绪，暂时无法加载实时数据。"
+          : null,
+      );
       setSelectedId((currentId) => {
         if (registrationValues.some((registration) => registration.registration_id === currentId)) {
           return currentId;
@@ -1393,10 +1410,10 @@ function App() {
     }
 
     const intervalId = window.setInterval(() => {
-      if (!loading) {
+      if (!loading && document.visibilityState === "visible") {
         void loadDashboard(submittedSearch);
       }
-    }, 3000);
+    }, dashboardPollIntervalMs);
 
     return () => window.clearInterval(intervalId);
   }, [activePage, loadDashboard, loading, submittedSearch]);

@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 function resolveApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
   if (configured) {
     return configured;
   }
@@ -25,7 +25,6 @@ function resolveApiBaseUrl(): string {
 }
 
 const API_BASE_URL = resolveApiBaseUrl().replace(/\/$/, "");
-const API_KEY = import.meta.env.VITE_BACKEND_API_KEY ?? "";
 
 class ApiError extends Error {
   constructor(
@@ -43,9 +42,6 @@ function endpoint(path: string): string {
 async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (API_KEY) {
-    headers.set("X-API-Key", API_KEY);
-  }
 
   const response = await fetch(endpoint(path), {
     ...init,
