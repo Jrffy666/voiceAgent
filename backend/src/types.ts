@@ -14,60 +14,6 @@ export interface VisitorFields {
   entry_time?: string | null;
 }
 
-// Candidate fields returned by ai-agent. These are revalidated before use.
-export type AiAgentCandidateFields = Pick<
-  VisitorFields,
-  "visitor_name" | "plate_number" | "target_company" | "phone" | "visit_reason"
->;
-
-export interface ChatTurn {
-  role: "user" | "assistant";
-  content: string;
-}
-
-export interface AiAgentChatRequest {
-  user_message: string;
-  session_id: string;
-  fields?: AiAgentCandidateFields;
-  missing_fields: string[];
-  rejected_fields: Record<string, string>;
-  history?: ChatTurn[];
-  max_new_tokens?: number;
-}
-
-export interface AiAgentChatResponse {
-  session_id: string;
-  reply: string;
-  fields: AiAgentCandidateFields;
-  latency_ms: number;
-  model_device: string;
-  model_id: string;
-  raw_model_output?: string | null;
-}
-
-export interface AiAgentModelInfo {
-  model_id: string;
-  path: string;
-  is_loaded: boolean;
-}
-
-export interface AiAgentModelsResponse {
-  current_model_id: string | null;
-  current_model_device: string | null;
-  models: AiAgentModelInfo[];
-}
-
-export interface AiAgentSwitchModelRequest {
-  model_id: string;
-}
-
-export interface AiAgentSwitchModelResponse {
-  status: string;
-  model_id: string;
-  model_device: string;
-  model_path: string;
-}
-
 export interface VisitorSessionRow {
   session_id: string;
   status: SessionStatus;
@@ -140,11 +86,4 @@ export interface VapiToolCallRow {
   response_json: string;
   registration_id: string;
   created_at: string;
-}
-
-export interface ApiChatRequestBody {
-  session_id?: string;
-  user_message?: string;
-  channel?: "chat" | "voice" | "telephony";
-  max_new_tokens?: number;
 }

@@ -2,6 +2,16 @@
 
 评估日期：2026-07-10
 
+2026-07-11 清理与上线更新：
+
+- Vapi Assistant、Vapi ingress 和 Cloudflare Core Worker 已完成接入并部署。
+- Backend 已不再调用本地 Qwen、ASR 或 TTS；本地 `ai-agent` 仅保留为历史回归代码。
+- Frontend 已收敛为 Records 看板，Agent/Voice 页面、浏览器 ASR/TTS、模型/聊天/greeting API 和对应样式已删除。
+- `/api/greeting` 旧接口已从 Node 与 Worker 入口移除；前端边缘代理只保留健康检查和 Records 查询路由。
+- 最新部署：Core Worker `82c9ebcf-67c3-4c1b-8c44-1d25a55ccea6`，Frontend Worker `e8675c75-08d1-4e12-b937-f251e2044dd5`。
+
+本文后续章节中的“尚未接入本地 AI Agent”与旧聊天/浏览器语音描述是迁移前快照，不代表当前生产链路。
+
 ## 1. 当前结论
 
 项目已完成第一阶段云迁移：

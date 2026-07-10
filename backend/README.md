@@ -9,7 +9,7 @@ The production voice path is split into two Workers:
 1. `voice-agent-vapi-ingress` is public. It authenticates Vapi webhooks, limits and parses request bodies, normalizes Vapi events, and calls Core through a Service Binding. It has no D1, Queue, or WeCom binding.
 2. `voice-agent-api` is private (`workers_dev: false`). It validates visitor fields, writes D1 transactions, records call lifecycle events, publishes notification jobs, serves dashboard APIs, and consumes the notification Queue.
 
-Vapi owns production ASR, TTS, and conversational model execution. The cloud Core does not depend on the local Python/Qwen service. The legacy `/api/chat` and model routes remain available for local testing only and return `503` while `AI_AGENT_ENABLED=false`.
+Vapi owns production ASR, TTS, and conversational model execution. The Cloudflare backend only receives structured tool calls and lifecycle events; it does not run or call a local model, ASR, or TTS service.
 
 Persistent data is stored in D1. Enterprise WeChat delivery uses a Queue-backed outbox plus a scheduled recovery scan, so a transient Queue or webhook failure does not create a second visitor registration.
 
@@ -23,7 +23,7 @@ Persistent data is stored in D1. Enterprise WeChat delivery uses a Queue-backed 
 - Deliver WeCom notifications asynchronously with retry recovery.
 - Expose query APIs to the Cloudflare-hosted frontend through a Service Binding.
 
-Local GPU inference, audio transcoding, and real-time media transport are deliberately outside the Worker runtime. Vapi now owns those parts. The Node/Fastify/PostgreSQL entry point is retained as a local compatibility path, not as the production cloud backend.
+GPU inference, audio transcoding, and real-time media transport are outside this backend. Vapi owns those parts. The Node/Fastify/PostgreSQL entry point is retained only for legacy local data compatibility, not as the production cloud backend.
 
 ## Commands
 
@@ -59,13 +59,7 @@ Required production secrets:
 - Core: `WECOM_WEBHOOK_URL`
 - Vapi ingress: `VAPI_WEBHOOK_SECRET`
 
-Do not commit either value. For optional local AI testing, place these overrides in an untracked `.dev.vars` file:
-
-```text
-AI_AGENT_ENABLED=true
-AI_AGENT_URL=http://127.0.0.1:8001
-AI_AGENT_TIMEOUT_MS=180000
-```
+Do not commit either value. Use an untracked `.dev.vars` file only for local secrets.
 
 The main dashboard APIs remain under `/api/*`. The `/internal/vapi/*` routes are reachable only through Service Bindings and are not exposed by the frontend proxy.
 

@@ -31,7 +31,6 @@
   },
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
-    "AI_AGENT_ENABLED": "false",
     "NOTIFICATION_CHANNEL": "wecom_webhook",
     "NOTIFICATION_RETRY_DELAY_SECONDS": "60"
   },

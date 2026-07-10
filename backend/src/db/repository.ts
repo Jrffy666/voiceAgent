@@ -3,16 +3,9 @@ import type { PoolClient, QueryResultRow } from "pg";
 
 import type { AppDatabase } from "./database";
 import type {
-  ChatRepository,
-  CommitChatTurnInput,
-  CommitChatTurnResult,
-} from "./repositoryContracts";
-import type {
-  ChatTurn,
   ConversationTurnRow,
   GuardNotificationRow,
   NotificationStatus,
-  SessionStatus,
   VisitorFields,
   VisitorRegistrationRow,
   VisitorSessionRow,
@@ -36,7 +29,7 @@ function isDatabase(queryable: Queryable): queryable is AppDatabase {
   return "transaction" in queryable;
 }
 
-export class Repository implements ChatRepository, TelephonyRepository {
+export class Repository implements TelephonyRepository {
   constructor(
     private readonly database: AppDatabase,
     private readonly queryable: Queryable = database,
@@ -64,200 +57,13 @@ export class Repository implements ChatRepository, TelephonyRepository {
     return this.database.transaction((client) => callback(this.withClient(client)));
   }
 
-  async commitChatTurn(input: CommitChatTurnInput): Promise<CommitChatTurnResult> {
-    return this.transaction(async (repository) => {
-      let registration: VisitorRegistrationRow | null = null;
-      let notification: GuardNotificationRow | null = null;
-      if (input.registration) {
-        registration = await repository.createRegistration({
-          sessionId: input.session.sessionId,
-          fields: input.registration.fields,
-        });
-        notification = await repository.createNotification({
-          registrationId: registration.registration_id,
-          sessionId: input.session.sessionId,
-          channel: input.registration.notification.channel,
-          message: input.registration.notification.message,
-          status: "pending",
-          sentAt: null,
-        });
-      }
-      await repository.updateSession(input.session);
-      const turn = await repository.insertConversationTurn(input.turn);
-      return { registration, notification, turn };
-    });
-  }
-
-  async withSessionLock<T>(sessionId: string, callback: (repository: Repository) => Promise<T>): Promise<T> {
-    return this.database.withClient(async (client) => {
-      let locked = false;
-      try {
-        await client.query("SELECT pg_advisory_lock(hashtext($1)::bigint)", [sessionId]);
-        locked = true;
-        return await callback(this.withClient(client));
-      } finally {
-        if (locked) {
-          await client.query("SELECT pg_advisory_unlock(hashtext($1)::bigint)", [sessionId]).catch(() => undefined);
-        }
-      }
-    });
-  }
-
-  async createSession(sessionId: string = crypto.randomUUID()): Promise<VisitorSessionRow> {
-    await this.query(
-      `
-      INSERT INTO visitor_sessions (session_id, current_fields_json)
-      VALUES ($1, $2)
-      `,
-      [sessionId, "{}"],
-    );
-    const session = await this.getSession(sessionId);
-    if (!session) {
-      throw new Error(`Created session could not be loaded: ${sessionId}`);
-    }
-    return session;
-  }
-
   async getSession(sessionId: string): Promise<VisitorSessionRow | null> {
     const result = await this.query<VisitorSessionRow>("SELECT * FROM visitor_sessions WHERE session_id = $1", [sessionId]);
     return result.rows[0] ?? null;
   }
 
-  async updateSession(input: {
-    sessionId: string;
-    status: SessionStatus;
-    fields: VisitorFields;
-    modelId?: string | null;
-    modelDevice?: string | null;
-    failureReason?: string | null;
-  }): Promise<void> {
-    const completedExpression = input.status === "completed" ? "COALESCE(completed_at, china_now_text())" : "completed_at";
-    await this.query(
-      `
-      UPDATE visitor_sessions
-      SET status = $1,
-          current_fields_json = $2,
-          model_id = $3,
-          model_device = $4,
-          last_activity_at = china_now_text(),
-          completed_at = ${completedExpression},
-          failure_reason = $5,
-          updated_at = china_now_text()
-      WHERE session_id = $6
-      `,
-      [
-        input.status,
-        stringifyJson(input.fields),
-        input.modelId ?? null,
-        input.modelDevice ?? null,
-        input.failureReason ?? null,
-        input.sessionId,
-      ],
-    );
-  }
-
-  async markSessionFailed(sessionId: string, failureReason: string): Promise<void> {
-    await this.query(
-      `
-      UPDATE visitor_sessions
-      SET status = 'failed',
-          failure_reason = $1,
-          last_activity_at = china_now_text(),
-          updated_at = china_now_text()
-      WHERE session_id = $2
-      `,
-      [failureReason, sessionId],
-    );
-  }
-
   getSessionFields(session: VisitorSessionRow): VisitorFields {
     return parseJson<VisitorFields>(session.current_fields_json, {});
-  }
-
-  async getRecentHistory(sessionId: string, turnLimit = 8): Promise<ChatTurn[]> {
-    const result = await this.query<Pick<ConversationTurnRow, "user_message" | "agent_reply">>(
-      `
-      SELECT user_message, agent_reply
-      FROM conversation_turns
-      WHERE session_id = $1
-      ORDER BY turn_index DESC
-      LIMIT $2
-      `,
-      [sessionId, turnLimit],
-    );
-
-    return result.rows.reverse().flatMap((row) => [
-      { role: "user" as const, content: row.user_message },
-      { role: "assistant" as const, content: row.agent_reply },
-    ]);
-  }
-
-  async insertConversationTurn(input: {
-    sessionId: string;
-    userMessage: string;
-    agentReply: string;
-    fields: VisitorFields;
-    missingFields: string[];
-    fieldConfidence: Record<string, number>;
-    rejectedFields: Record<string, string>;
-    nextAction?: string | null;
-    rawModelOutput?: string | null;
-    modelId?: string | null;
-    latencyMs?: number | null;
-  }): Promise<ConversationTurnRow> {
-    await this.lockSession(input.sessionId);
-    const indexResult = await this.query<{ next_index: number }>(
-      "SELECT COALESCE(MAX(turn_index), 0) + 1 AS next_index FROM conversation_turns WHERE session_id = $1",
-      [input.sessionId],
-    );
-    const turnId = crypto.randomUUID();
-
-    await this.query(
-      `
-      INSERT INTO conversation_turns (
-        turn_id,
-        session_id,
-        turn_index,
-        user_message,
-        agent_reply,
-        fields_snapshot_json,
-        missing_fields_json,
-        field_confidence_json,
-        rejected_fields_json,
-        next_action,
-        raw_model_output,
-        model_id,
-        latency_ms
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      `,
-      [
-        turnId,
-        input.sessionId,
-        indexResult.rows[0]?.next_index ?? 1,
-        input.userMessage,
-        input.agentReply,
-        stringifyJson(input.fields),
-        stringifyJson(input.missingFields),
-        stringifyJson(input.fieldConfidence),
-        stringifyJson(input.rejectedFields),
-        input.nextAction ?? null,
-        input.rawModelOutput ?? null,
-        input.modelId ?? null,
-        input.latencyMs ?? null,
-      ],
-    );
-
-    const turn = await this.getConversationTurn(turnId);
-    if (!turn) {
-      throw new Error(`Created conversation turn could not be loaded: ${turnId}`);
-    }
-    return turn;
-  }
-
-  async getConversationTurn(turnId: string): Promise<ConversationTurnRow | null> {
-    const result = await this.query<ConversationTurnRow>("SELECT * FROM conversation_turns WHERE turn_id = $1", [turnId]);
-    return result.rows[0] ?? null;
   }
 
   async getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null> {
@@ -267,100 +73,12 @@ export class Repository implements ChatRepository, TelephonyRepository {
     return result.rows[0] ?? null;
   }
 
-  async createRegistration(input: {
-    sessionId: string;
-    fields: Required<Pick<VisitorFields, "plate_number" | "target_company" | "phone" | "visit_reason" | "entry_time">> &
-      Pick<VisitorFields, "visitor_name" | "plate_region_type" | "plate_verification_note">;
-  }): Promise<VisitorRegistrationRow> {
-    const registrationId = crypto.randomUUID();
-    await this.query(
-      `
-      INSERT INTO visitor_registrations (
-        registration_id,
-        session_id,
-        visitor_name,
-        plate_number,
-        plate_region_type,
-        plate_verification_note,
-        target_company,
-        phone,
-        visit_reason,
-        entry_time
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      ON CONFLICT (session_id) DO NOTHING
-      `,
-      [
-        registrationId,
-        input.sessionId,
-        input.fields.visitor_name ?? null,
-        input.fields.plate_number,
-        input.fields.plate_region_type ?? "mainland",
-        input.fields.plate_verification_note ?? null,
-        input.fields.target_company,
-        input.fields.phone,
-        input.fields.visit_reason,
-        input.fields.entry_time,
-      ],
-    );
-
-    const registration = await this.getRegistrationBySession(input.sessionId);
-    if (!registration) {
-      throw new Error(`Registration could not be loaded for session: ${input.sessionId}`);
-    }
-    return registration;
-  }
-
   async getNotificationByRegistration(registrationId: string): Promise<GuardNotificationRow | null> {
     const result = await this.query<GuardNotificationRow>(
       "SELECT * FROM guard_notifications WHERE registration_id = $1 ORDER BY created_at ASC LIMIT 1",
       [registrationId],
     );
     return result.rows[0] ?? null;
-  }
-
-  async createNotification(input: {
-    registrationId: string;
-    sessionId: string;
-    channel: string;
-    message: string;
-    status: NotificationStatus;
-    failureReason?: string | null;
-    sentAt?: string | null;
-  }): Promise<GuardNotificationRow> {
-    const notificationId = crypto.randomUUID();
-    await this.query(
-      `
-      INSERT INTO guard_notifications (
-        notification_id,
-        registration_id,
-        session_id,
-        channel,
-        message,
-        status,
-        failure_reason,
-        sent_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      ON CONFLICT (registration_id) DO NOTHING
-      `,
-      [
-        notificationId,
-        input.registrationId,
-        input.sessionId,
-        input.channel,
-        input.message,
-        input.status,
-        input.failureReason ?? null,
-        input.sentAt ?? null,
-      ],
-    );
-
-    const notification = await this.getNotificationByRegistration(input.registrationId);
-    if (!notification) {
-      throw new Error(`Notification could not be loaded for registration: ${input.registrationId}`);
-    }
-    return notification;
   }
 
   async updateNotificationStatus(input: {
@@ -799,10 +517,6 @@ export class Repository implements ChatRepository, TelephonyRepository {
       [callId],
     );
     return result.rows;
-  }
-
-  private async lockSession(sessionId: string): Promise<void> {
-    await this.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [sessionId]);
   }
 
   private async lockTelephonyKey(key: string): Promise<void> {

@@ -74,8 +74,6 @@ export const config = {
   persistenceMode,
   host: process.env.HOST ?? "127.0.0.1",
   port: Number(process.env.PORT ?? 3000),
-  aiAgentUrl: process.env.AI_AGENT_URL ?? "http://127.0.0.1:8001",
-  aiAgentChatTimeoutMs: Number(process.env.AI_AGENT_CHAT_TIMEOUT_MS ?? 180000),
   databaseUrl:
     process.env.DATABASE_URL ??
     process.env.POSTGRES_URL ??

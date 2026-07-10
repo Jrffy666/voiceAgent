@@ -1,12 +1,8 @@
 import type {
-  AgentChatResponse,
-  AgentModelsResponse,
   BackendHealth,
-  GreetingResponse,
   GuardNotification,
   RegistrationSearch,
   SessionDetail,
-  SwitchModelResponse,
   VisitorRegistration,
   VisitorSession,
 } from "./types";
@@ -58,45 +54,6 @@ async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function getHealth(): Promise<BackendHealth> {
   return fetchJson<BackendHealth>("/health");
-}
-
-export async function getGreeting(mode: "chat" | "voice"): Promise<GreetingResponse> {
-  const params = new URLSearchParams({ mode });
-  return fetchJson<GreetingResponse>(`/api/greeting?${params.toString()}`);
-}
-
-export async function sendAgentMessage(input: {
-  sessionId?: string | null;
-  userMessage: string;
-  maxNewTokens?: number;
-}): Promise<AgentChatResponse> {
-  return fetchJson<AgentChatResponse>("/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({
-      session_id: input.sessionId || undefined,
-      user_message: input.userMessage,
-      max_new_tokens: input.maxNewTokens ?? 192,
-    }),
-  });
-}
-
-export async function listAgentModels(): Promise<AgentModelsResponse> {
-  return fetchJson<AgentModelsResponse>("/api/models");
-}
-
-export async function switchAgentModel(modelId: string): Promise<SwitchModelResponse> {
-  return fetchJson<SwitchModelResponse>("/api/model", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({
-      model_id: modelId,
-    }),
-  });
 }
 
 export async function getRegistrations(search: RegistrationSearch, limit = 100): Promise<VisitorRegistration[]> {

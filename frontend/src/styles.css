@@ -230,6 +230,10 @@ textarea:disabled {
   background: var(--soft);
 }
 
+.statusPill.external .statusDot {
+  background: var(--success);
+}
+
 .statusText {
   color: var(--muted);
   font-weight: 620;
@@ -669,520 +673,6 @@ tbody tr.selected {
   white-space: pre-wrap;
 }
 
-.agentPanel {
-  padding-bottom: 18px;
-}
-
-.agentInput {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 42px;
-  margin: 16px 18px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0 12px;
-  background: var(--surface-subtle);
-  color: var(--soft);
-}
-
-.agentInput input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.agentExamples {
-  display: grid;
-  gap: 8px;
-  margin: 12px 18px 0;
-}
-
-.agentExamples button {
-  min-height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: #ffffff;
-  color: var(--muted);
-  font-size: 13px;
-  text-align: left;
-  padding: 0 10px;
-}
-
-.agentPlan {
-  display: grid;
-  gap: 10px;
-  margin: 14px 18px 0;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-
-.agentPlan div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.agentPlan span {
-  color: var(--soft);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.agentPlan strong {
-  overflow-wrap: anywhere;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 760;
-  text-align: right;
-}
-
-.agentChatGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 18px;
-  align-items: start;
-}
-
-.chatWorkspace {
-  display: flex;
-  min-height: 680px;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.chatError {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 14px 18px 0;
-  border: 1px solid #f0d499;
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  background: var(--amber-soft);
-  color: #7c4f10;
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.chatTranscript {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  flex: 1;
-  overflow-y: auto;
-  min-height: 360px;
-  padding: 20px 18px;
-}
-
-.chatBubbleRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 82%;
-}
-
-.chatBubbleRow.user {
-  justify-self: end;
-  flex-direction: row-reverse;
-}
-
-.chatAvatar {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-.chatBubbleRow.user .chatAvatar {
-  background: #102820;
-  color: #ffffff;
-}
-
-.chatBubble {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 11px 13px;
-  background: var(--surface-subtle);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  box-shadow: 0 1px 0 rgba(20, 30, 28, 0.03);
-}
-
-.chatBubbleRow.user .chatBubble {
-  border-color: #102820;
-  background: #102820;
-  color: #ffffff;
-}
-
-.mutedBubble {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
-
-.chatComposer {
-  display: grid;
-  gap: 12px;
-  border-top: 1px solid var(--border);
-  padding: 16px 18px 18px;
-  background: var(--surface);
-}
-
-.chatComposer textarea {
-  width: 100%;
-  min-height: 92px;
-  resize: vertical;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  outline: 0;
-  padding: 12px;
-  background: var(--surface-subtle);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.chatComposer textarea:focus {
-  border-color: var(--accent);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(15, 139, 120, 0.12);
-}
-
-.chatComposer textarea::placeholder {
-  color: #9aa6a2;
-}
-
-.composerActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.agentInspector {
-  display: grid;
-  min-width: 0;
-  gap: 14px;
-}
-
-.inspectorPanel {
-  overflow: hidden;
-}
-
-.fieldChecklist {
-  display: grid;
-  gap: 9px;
-  padding: 16px 18px 0;
-}
-
-.fieldCheck {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  align-items: center;
-  min-height: 42px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  background: var(--surface-subtle);
-}
-
-.fieldCheck.filled {
-  border-color: #cbe8df;
-  background: var(--success-soft);
-}
-
-.fieldCheck.missing {
-  border-color: #efd49a;
-  background: var(--amber-soft);
-}
-
-.fieldCheck span,
-.agentResultStack span,
-.registrationResult span {
-  color: var(--soft);
-  font-size: 12px;
-  font-weight: 760;
-}
-
-.fieldCheck strong,
-.agentResultStack strong,
-.registrationResult strong {
-  overflow-wrap: anywhere;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.agentResultStack {
-  display: grid;
-  gap: 10px;
-  margin: 16px 18px 0;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-
-.agentResultStack div,
-.registrationResult div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.registrationResult {
-  display: grid;
-  gap: 14px;
-  margin: 16px 18px 18px;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-}
-
-.registrationResult .primaryButton {
-  width: 100%;
-}
-
-.agentMessageBox {
-  margin-top: 16px;
-}
-
-.voiceGrid {
-  display: grid;
-  grid-template-columns: minmax(360px, 0.74fr) minmax(0, 1fr) 360px;
-  gap: 18px;
-  align-items: start;
-}
-
-.voiceStage {
-  overflow: hidden;
-  padding-bottom: 18px;
-}
-
-.voiceHero {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 20px 20px 0;
-}
-
-.voiceEyebrow {
-  display: block;
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.voiceHero h2 {
-  margin: 7px 0 0;
-  font-size: 24px;
-  line-height: 1.15;
-}
-
-.voiceHero p {
-  margin: 7px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.voiceOrb {
-  display: grid;
-  width: min(220px, 58vw);
-  aspect-ratio: 1;
-  place-items: center;
-  margin: 32px auto 0;
-  border: 1px solid #cfe2dc;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 50% 42%, #ffffff 0 32%, transparent 33%),
-    conic-gradient(from 180deg, #0f8b78, #3f6fcb, #d98b35, #0f8b78);
-  color: #0b4f45;
-  box-shadow: 0 22px 46px rgba(15, 66, 58, 0.16);
-}
-
-.voiceOrb.listening {
-  color: #ffffff;
-  animation: voicePulse 1200ms ease-in-out infinite;
-}
-
-.voiceOrb.speaking {
-  color: #ffffff;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0 31%, transparent 32%),
-    conic-gradient(from 90deg, #0f8b78, #16845c, #6a8a2d, #0f8b78);
-}
-
-.voiceWave {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 42px;
-  margin-top: 18px;
-}
-
-.voiceWave span {
-  width: 8px;
-  height: 14px;
-  border-radius: 999px;
-  background: #bfd4ce;
-}
-
-.voiceOrb.listening + .voiceWave span,
-.voiceOrb.speaking + .voiceWave span {
-  animation: voiceBar 900ms ease-in-out infinite;
-}
-
-.voiceWave span:nth-child(2) {
-  animation-delay: 90ms;
-}
-
-.voiceWave span:nth-child(3) {
-  animation-delay: 180ms;
-}
-
-.voiceWave span:nth-child(4) {
-  animation-delay: 270ms;
-}
-
-.voiceWave span:nth-child(5) {
-  animation-delay: 360ms;
-}
-
-.voiceTranscriptBox {
-  display: grid;
-  gap: 8px;
-  min-height: 82px;
-  margin: 16px 20px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 13px 14px;
-  background: var(--surface-subtle);
-}
-
-.voiceTranscriptBox span {
-  color: var(--soft);
-  font-size: 12px;
-  font-weight: 760;
-}
-
-.voiceTranscriptBox strong {
-  color: var(--text);
-  font-size: 15px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.voiceError {
-  margin-left: 20px;
-  margin-right: 20px;
-}
-
-.voiceControls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, 42px);
-  gap: 9px;
-  margin: 16px 20px 0;
-}
-
-.voicePrimaryButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  height: 50px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 800;
-}
-
-.voicePrimaryButton:hover:not(:disabled) {
-  background: var(--accent-strong);
-}
-
-.voicePrimaryButton:disabled {
-  opacity: 0.58;
-}
-
-.voiceIconButton {
-  width: 42px;
-  height: 50px;
-}
-
-.voiceManualForm {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  margin: 16px 20px 0;
-}
-
-.voiceManualForm input {
-  min-width: 0;
-  height: 42px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  outline: 0;
-  padding: 0 12px;
-  background: var(--surface-subtle);
-  color: var(--text);
-}
-
-.voiceManualForm input:focus {
-  border-color: var(--accent);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(15, 139, 120, 0.12);
-}
-
-.voiceConversation {
-  display: flex;
-  min-height: 680px;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.voiceTranscript {
-  min-height: 560px;
-}
-
-.voiceSide {
-  display: grid;
-  min-width: 0;
-  gap: 14px;
-}
-
-.voiceQrPanel {
-  overflow: hidden;
-  padding-bottom: 18px;
-}
-
-.voiceLinkBox {
-  margin: 14px 18px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px;
-  background: var(--surface-subtle);
-  color: var(--text);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
 .mutedIcon {
   color: var(--soft);
 }
@@ -1194,30 +684,6 @@ tbody tr.selected {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes voicePulse {
-  0%,
-  100% {
-    transform: scale(1);
-    box-shadow: 0 22px 46px rgba(15, 66, 58, 0.16);
-  }
-  50% {
-    transform: scale(1.025);
-    box-shadow: 0 24px 58px rgba(15, 139, 120, 0.28);
-  }
-}
-
-@keyframes voiceBar {
-  0%,
-  100% {
-    height: 14px;
-    background: #bfd4ce;
-  }
-  50% {
-    height: 34px;
-    background: var(--accent);
   }
 }
 
@@ -1237,19 +703,6 @@ tbody tr.selected {
     grid-template-columns: 1fr;
   }
 
-  .agentChatGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .voiceGrid {
-    grid-template-columns: minmax(340px, 0.8fr) minmax(0, 1fr);
-  }
-
-  .voiceSide {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 0.55fr);
-  }
-
   .rightColumn {
     grid-template-columns: minmax(0, 1fr) minmax(320px, 0.65fr);
   }
@@ -1267,7 +720,7 @@ tbody tr.selected {
   }
 
   .navList {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     margin-top: 16px;
   }
 
@@ -1296,16 +749,8 @@ tbody tr.selected {
   }
 
   .summaryStrip,
-  .rightColumn,
-  .agentInspector,
-  .voiceGrid,
-  .voiceSide {
+  .rightColumn {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .voiceStage,
-  .voiceConversation {
-    grid-column: 1 / -1;
   }
 }
 
@@ -1319,7 +764,7 @@ tbody tr.selected {
   }
 
   .navList {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
 
   .navItem {
@@ -1339,40 +784,8 @@ tbody tr.selected {
 
   .summaryStrip,
   .rightColumn,
-  .detailGrid,
-  .agentInspector,
-  .voiceGrid,
-  .voiceSide {
+  .detailGrid {
     grid-template-columns: 1fr;
-  }
-
-  .chatWorkspace {
-    min-height: 620px;
-  }
-
-  .voiceConversation {
-    min-height: 520px;
-  }
-
-  .voiceTranscript {
-    min-height: 360px;
-  }
-
-  .voiceControls,
-  .voiceManualForm {
-    grid-template-columns: 1fr;
-  }
-
-  .voiceIconButton {
-    width: 100%;
-  }
-
-  .chatBubbleRow {
-    max-width: 100%;
-  }
-
-  .composerActions {
-    flex-direction: column-reverse;
   }
 
   .panelHeading {
@@ -1387,18 +800,7 @@ tbody tr.selected {
 
   .plateHero,
   .sessionLine,
-    .messageBox,
-    .agentInput,
-    .agentExamples,
-    .agentPlan,
-    .chatError,
-    .fieldChecklist,
-    .agentResultStack,
-    .registrationResult,
-    .voiceTranscriptBox,
-    .voiceControls,
-    .voiceManualForm,
-    .voiceLinkBox {
+  .messageBox {
     margin-left: 16px;
     margin-right: 16px;
   }

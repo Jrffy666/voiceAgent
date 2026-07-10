@@ -53,7 +53,7 @@ npm run deploy
 
 `npm run deploy` performs the production build, verifies the bundle, uploads the secrets, and deploys the Worker plus `dist` assets.
 
-The Worker configuration is in `wrangler.jsonc`. SPA fallback is explicit, so direct requests and refreshes for `/agent` and `/voice` return `index.html` before React selects the page.
+The Worker configuration is in `wrangler.jsonc`. SPA fallback is explicit so direct requests and refreshes continue to serve the Records dashboard.
 
 ## Local full-stack preview
 
@@ -75,10 +75,6 @@ The Worker proxies only the routes used by this frontend:
 GET  /health
 GET  /ready
 GET  /live
-GET  /api/greeting
-POST /api/chat
-GET  /api/models
-POST /api/model
 GET  /api/registrations
 GET  /api/sessions
 GET  /api/sessions/:id

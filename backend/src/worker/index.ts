@@ -1,10 +1,7 @@
 import { LocalConsoleSender } from "../adapters/notifications/localConsoleSender";
 import type { NotificationSender } from "../adapters/notifications/notificationSender";
 import { WeComWebhookSender } from "../adapters/notifications/wecomWebhookSender";
-import { AiAgentClient } from "../clients/aiAgentClient";
 import { D1Repository } from "../db/d1Repository";
-import { getRandomGreeting } from "../domain/greetings";
-import { ChatService } from "../services/chatService";
 import {
   deliverQueuedNotification,
   type NotificationQueueMessage,
@@ -13,17 +10,12 @@ import { StructuredRegistrationService } from "../services/structuredRegistratio
 import { TelephonyDomainError } from "../telephony/lifecycle";
 import { TelephonyService } from "../telephony/service";
 import type { TelephonyCallStatus, TelephonyEventType } from "../telephony/types";
-import type { ApiChatRequestBody, VisitorSessionRow } from "../types";
+import type { VisitorSessionRow } from "../types";
 import { HttpError } from "../utils/httpError";
 import { parseJson } from "../utils/json";
 import type { CoreVapiEventRequest, CoreVapiRegistrationRequest } from "../vapi/contracts";
 
 type WorkerEnv = Env & {
-  AI_AGENT_ENABLED?: string;
-  AI_AGENT_URL?: string;
-  AI_AGENT_TIMEOUT_MS?: string;
-  AI_AGENT_ACCESS_CLIENT_ID?: string;
-  AI_AGENT_ACCESS_CLIENT_SECRET?: string;
   WECOM_WEBHOOK_URL?: string;
 };
 
@@ -54,23 +46,6 @@ function notificationSender(env: WorkerEnv): NotificationSender {
   return env.NOTIFICATION_CHANNEL === "wecom_webhook"
     ? new WeComWebhookSender(env.WECOM_WEBHOOK_URL ?? "")
     : new LocalConsoleSender();
-}
-
-function aiClient(env: WorkerEnv): AiAgentClient {
-  if (!isAiEnabled(env) || !env.AI_AGENT_URL) {
-    throw new HttpError(503, "The optional local AI Agent is disabled in this deployment");
-  }
-  const headers: Record<string, string> = {};
-  if (env.AI_AGENT_ACCESS_CLIENT_ID && env.AI_AGENT_ACCESS_CLIENT_SECRET) {
-    headers["CF-Access-Client-Id"] = env.AI_AGENT_ACCESS_CLIENT_ID;
-    headers["CF-Access-Client-Secret"] = env.AI_AGENT_ACCESS_CLIENT_SECRET;
-  }
-  return new AiAgentClient(env.AI_AGENT_URL, Number(env.AI_AGENT_TIMEOUT_MS ?? "180000"), headers);
-}
-
-function isAiEnabled(env: WorkerEnv): boolean {
-  if (env.AI_AGENT_ENABLED !== undefined) return env.AI_AGENT_ENABLED.toLowerCase() === "true";
-  return Boolean(env.AI_AGENT_URL);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,27 +85,19 @@ async function handleFetch(request: Request, env: WorkerEnv): Promise<Response> 
   const repository = new D1Repository(env.DB);
   if (request.method === "GET" && (pathname === "/health" || pathname === "/ready")) {
     await env.DB.prepare("SELECT 1 AS ok").first();
-    const ai =
-      pathname !== "/ready"
-        ? { ok: true, status: "not_probed" }
-        : isAiEnabled(env)
-          ? await aiClient(env).health()
-          : { ok: true, status: "disabled" };
-    const ready = ai.ok;
     return json(
       {
-        status: ready ? "ok" : "not_ready",
+        status: "ok",
         dependencies: {
           database: { type: "d1", ok: true },
-          ai_agent: ai,
+          voice_agent: { ok: true, provider: "vapi", status: "external" },
         },
         config: {
           persistence_mode: "d1",
           notification_channel: env.NOTIFICATION_CHANNEL,
-          local_ai_enabled: isAiEnabled(env),
         },
       },
-      ready ? 200 : 503,
+      200,
     );
   }
 
@@ -213,38 +180,6 @@ async function handleFetch(request: Request, env: WorkerEnv): Promise<Response> 
       event_id: recorded.event.event_id,
       event_recorded: recorded.created,
     });
-  }
-
-  if (request.method === "GET" && pathname === "/api/greeting") {
-    const mode = url.searchParams.get("mode") ?? "voice";
-    if (mode !== "voice" && mode !== "chat") {
-      throw new HttpError(400, "`mode` must be either 'voice' or 'chat'");
-    }
-    return json(getRandomGreeting(mode));
-  }
-
-  const sender = notificationSender(env);
-  if (request.method === "POST" && pathname === "/api/chat") {
-    const agent = aiClient(env);
-    const service = new ChatService(
-      repository,
-      agent,
-      sender,
-      {
-        enqueue: async (notificationId) => {
-          await env.NOTIFICATION_QUEUE.send({ notificationId });
-        },
-      },
-    );
-    return json(await service.handleChat(await requestJson<ApiChatRequestBody>(request)));
-  }
-
-  if (request.method === "GET" && pathname === "/api/models") return json(await aiClient(env).listModels());
-  if (request.method === "GET" && pathname === "/api/model") return json(await aiClient(env).getCurrentModel());
-  if (request.method === "POST" && pathname === "/api/model") {
-    const body = await requestJson<{ model_id?: string }>(request);
-    if (!body.model_id?.trim()) throw new HttpError(400, "`model_id` is required");
-    return json(await aiClient(env).switchModel(body.model_id.trim()));
   }
 
   if (request.method === "GET" && pathname === "/api/sessions") {

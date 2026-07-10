@@ -2,18 +2,13 @@ import cors from "@fastify/cors";
 import Fastify from "fastify";
 
 import { createNotificationSender } from "./adapters/notifications";
-import { AiAgentClient } from "./clients/aiAgentClient";
 import { config } from "./config";
 import { AppDatabase } from "./db/database";
 import { MemoryRepository } from "./db/memoryRepository";
 import { Repository } from "./db/repository";
-import { registerChatRoutes } from "./routes/chatRoutes";
-import { registerGreetingRoutes } from "./routes/greetingRoutes";
-import { registerModelRoutes } from "./routes/modelRoutes";
 import { registerQueryRoutes } from "./routes/queryRoutes";
 import { registerTelephonyRoutes } from "./routes/telephonyRoutes";
 import { corsOrigin, registerSecurity } from "./security";
-import { ChatService } from "./services/chatService";
 import { retryDueNotifications } from "./services/notificationRetryService";
 import { HttpError } from "./utils/httpError";
 import { TelephonyService } from "./telephony/service";
@@ -23,9 +18,7 @@ export function buildServer() {
   const database = useMemoryPersistence ? null : new AppDatabase(config.databaseUrl, config.schemaPath, config.databaseTimezone);
   const postgresRepository = database ? new Repository(database) : null;
   const repository = postgresRepository ?? new MemoryRepository();
-  const aiAgentClient = new AiAgentClient(config.aiAgentUrl, config.aiAgentChatTimeoutMs);
   const notificationSender = createNotificationSender();
-  const chatService = new ChatService(repository, aiAgentClient, notificationSender);
   const telephonyService = new TelephonyService(repository);
   let notificationRetryInterval: NodeJS.Timeout | null = null;
   let notificationRetryStartupTimer: NodeJS.Timeout | null = null;
@@ -47,19 +40,16 @@ export function buildServer() {
   });
 
   async function readiness() {
-    const [databaseHealth, aiAgentHealth] = await Promise.all([
-      database
-        ? database.checkReadiness()
-        : Promise.resolve({
-            ok: true,
-            timezone: config.databaseTimezone,
-            schema_ready: true,
-            missing: [],
-            error: undefined,
-          }),
-      aiAgentClient.health(),
-    ]);
-    const ready = databaseHealth.ok && aiAgentHealth.ok;
+    const databaseHealth = database
+      ? await database.checkReadiness()
+      : {
+          ok: true,
+          timezone: config.databaseTimezone,
+          schema_ready: true,
+          missing: [],
+          error: undefined,
+        };
+    const ready = databaseHealth.ok;
     return {
       status: ready ? "ok" : "not_ready",
       dependencies: {
@@ -70,10 +60,9 @@ export function buildServer() {
           missing: databaseHealth.missing,
           error: databaseHealth.error,
         },
-        ai_agent: aiAgentHealth,
+        voice_agent: { ok: true, provider: "vapi", status: "external" },
       },
       config: {
-        ai_agent_url: config.aiAgentUrl,
         database_timezone: config.databaseTimezone,
         persistence_mode: config.persistenceMode,
         notification_channel: config.notificationChannel,
@@ -99,9 +88,6 @@ export function buildServer() {
   });
 
   app.register(async (instance) => {
-    await registerGreetingRoutes(instance);
-    await registerChatRoutes(instance, chatService);
-    await registerModelRoutes(instance, aiAgentClient);
     await registerQueryRoutes(instance, repository);
     await registerTelephonyRoutes(instance, telephonyService);
   });

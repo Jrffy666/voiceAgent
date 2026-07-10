@@ -10,11 +10,9 @@ import type {
   TelephonyTurnRow,
 } from "../telephony/types";
 import type {
-  ChatTurn,
   ConversationTurnRow,
   GuardNotificationRow,
   NotificationStatus,
-  SessionStatus,
   VisitorFields,
   VisitorRegistrationRow,
   VisitorSessionRow,
@@ -23,8 +21,6 @@ import type {
 import { parseJson, stringifyJson } from "../utils/json";
 import type {
   AppRepository,
-  CommitChatTurnInput,
-  CommitChatTurnResult,
   CommitStructuredRegistrationInput,
   StructuredRegistrationRepository,
 } from "./repositoryContracts";
@@ -93,32 +89,11 @@ export class D1Repository implements AppRepository {
     throw new Error(`Session is busy: ${sessionId}`);
   }
 
-  async withSessionLock<T>(sessionId: string, callback: (repository: AppRepository) => Promise<T>): Promise<T> {
-    return this.withSessionLease(sessionId, () => callback(this));
-  }
-
   async withStructuredRegistrationLock<T>(
     sessionId: string,
     callback: (repository: StructuredRegistrationRepository) => Promise<T>,
   ): Promise<T> {
     return this.withSessionLease(sessionId, () => callback(this));
-  }
-
-  async createSession(sessionId = crypto.randomUUID()): Promise<VisitorSessionRow> {
-    const now = nowChinaTimeText();
-    await this.run(
-      `INSERT INTO visitor_sessions (
-         session_id, status, current_fields_json, started_at, last_activity_at, created_at, updated_at
-       ) VALUES (?, 'collecting', '{}', ?, ?, ?, ?)`,
-      sessionId,
-      now,
-      now,
-      now,
-      now,
-    );
-    const session = await this.getSession(sessionId);
-    if (!session) throw new Error(`Created session could not be loaded: ${sessionId}`);
-    return session;
   }
 
   async getSession(sessionId: string): Promise<VisitorSessionRow | null> {
@@ -127,19 +102,6 @@ export class D1Repository implements AppRepository {
 
   getSessionFields(session: VisitorSessionRow): VisitorFields {
     return parseJson<VisitorFields>(session.current_fields_json, {});
-  }
-
-  async getRecentHistory(sessionId: string, turnLimit = 8): Promise<ChatTurn[]> {
-    const rows = await this.all<Pick<ConversationTurnRow, "user_message" | "agent_reply">>(
-      `SELECT user_message, agent_reply FROM conversation_turns
-       WHERE session_id = ? ORDER BY turn_index DESC LIMIT ?`,
-      sessionId,
-      turnLimit,
-    );
-    return rows.reverse().flatMap((row) => [
-      { role: "user" as const, content: row.user_message },
-      { role: "assistant" as const, content: row.agent_reply },
-    ]);
   }
 
   async getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null> {
@@ -257,139 +219,6 @@ export class D1Repository implements AppRepository {
     const receipt = await this.getVapiToolCall(input.toolCallId);
     if (!receipt) throw new Error(`Structured registration receipt could not be loaded: ${input.toolCallId}`);
     return receipt;
-  }
-
-  async markSessionFailed(sessionId: string, failureReason: string): Promise<void> {
-    const now = nowChinaTimeText();
-    await this.run(
-      `UPDATE visitor_sessions SET status = 'failed', failure_reason = ?,
-       last_activity_at = ?, updated_at = ? WHERE session_id = ?`,
-      failureReason,
-      now,
-      now,
-      sessionId,
-    );
-  }
-
-  async commitChatTurn(input: CommitChatTurnInput): Promise<CommitChatTurnResult> {
-    const now = nowChinaTimeText();
-    const statements: D1PreparedStatement[] = [];
-    let registrationId: string | null = null;
-    if (input.registration) {
-      const existing = await this.getRegistrationBySession(input.session.sessionId);
-      registrationId = existing?.registration_id ?? crypto.randomUUID();
-      if (!existing) {
-        const fields = input.registration.fields;
-        statements.push(
-          this.client
-            .prepare(
-              `INSERT INTO visitor_registrations (
-                 registration_id, session_id, visitor_name, plate_number, plate_region_type,
-                 plate_verification_note, target_company, phone, visit_reason, entry_time,
-                 status, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`,
-            )
-            .bind(
-              registrationId,
-              input.session.sessionId,
-              fields.visitor_name ?? null,
-              fields.plate_number,
-              fields.plate_region_type ?? "mainland",
-              fields.plate_verification_note ?? null,
-              fields.target_company,
-              fields.phone,
-              fields.visit_reason,
-              fields.entry_time,
-              now,
-              now,
-            ),
-        );
-      }
-      statements.push(
-        this.client
-          .prepare(
-            `INSERT INTO guard_notifications (
-               notification_id, registration_id, session_id, channel, message, status, created_at
-             ) VALUES (?, ?, ?, ?, ?, 'pending', ?)
-             ON CONFLICT(registration_id) DO NOTHING`,
-          )
-          .bind(
-            crypto.randomUUID(),
-            registrationId,
-            input.session.sessionId,
-            input.registration.notification.channel,
-            input.registration.notification.message,
-            now,
-          ),
-      );
-    }
-
-    statements.push(
-      this.client
-        .prepare(
-          `UPDATE visitor_sessions SET
-             status = ?, current_fields_json = ?, model_id = ?, model_device = ?,
-             last_activity_at = ?,
-             completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, ?) ELSE completed_at END,
-             failure_reason = ?, updated_at = ?
-           WHERE session_id = ?`,
-        )
-        .bind(
-          input.session.status,
-          stringifyJson(input.session.fields),
-          input.session.modelId ?? null,
-          input.session.modelDevice ?? null,
-          now,
-          input.session.status,
-          now,
-          input.session.failureReason ?? null,
-          now,
-          input.session.sessionId,
-        ),
-    );
-
-    const turnId = crypto.randomUUID();
-    statements.push(
-      this.client
-        .prepare(
-          `INSERT INTO conversation_turns (
-             turn_id, session_id, turn_index, user_message, agent_reply,
-             fields_snapshot_json, missing_fields_json, field_confidence_json,
-             rejected_fields_json, next_action, raw_model_output, model_id, latency_ms, created_at
-           ) VALUES (
-             ?, ?, (SELECT COALESCE(MAX(turn_index), 0) + 1 FROM conversation_turns WHERE session_id = ?),
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-           )`,
-        )
-        .bind(
-          turnId,
-          input.turn.sessionId,
-          input.turn.sessionId,
-          input.turn.userMessage,
-          input.turn.agentReply,
-          stringifyJson(input.turn.fields),
-          stringifyJson(input.turn.missingFields),
-          stringifyJson(input.turn.fieldConfidence),
-          stringifyJson(input.turn.rejectedFields),
-          input.turn.nextAction ?? null,
-          input.turn.rawModelOutput ?? null,
-          input.turn.modelId ?? null,
-          input.turn.latencyMs ?? null,
-          now,
-        ),
-    );
-
-    await this.client.batch(statements);
-    const [registration, notification, turn] = await Promise.all([
-      input.registration ? this.getRegistrationBySession(input.session.sessionId) : Promise.resolve(null),
-      registrationId ? this.getNotificationByRegistration(registrationId) : Promise.resolve(null),
-      this.first<ConversationTurnRow>("SELECT * FROM conversation_turns WHERE turn_id = ?", turnId),
-    ]);
-    if (!turn) throw new Error(`Committed conversation turn could not be loaded: ${turnId}`);
-    if (input.registration && (!registration || !notification)) {
-      throw new Error(`Committed registration could not be loaded: ${input.session.sessionId}`);
-    }
-    return { registration, notification, turn };
   }
 
   async listSessions(limit = 50): Promise<VisitorSessionRow[]> {

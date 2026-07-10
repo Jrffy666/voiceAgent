@@ -25,10 +25,6 @@ const accessJwks = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 const backendRoutes: BackendRoute[] = [
   { method: "GET", path: /^\/(?:health|ready|live)$/ },
   { method: "HEAD", path: /^\/(?:health|ready|live)$/ },
-  { method: "GET", path: /^\/api\/greeting$/ },
-  { method: "POST", path: /^\/api\/chat$/ },
-  { method: "GET", path: /^\/api\/models$/ },
-  { method: "POST", path: /^\/api\/model$/ },
   { method: "GET", path: /^\/api\/registrations$/ },
   { method: "GET", path: /^\/api\/sessions$/ },
   { method: "GET", path: /^\/api\/sessions\/[^/]+$/ },
@@ -44,7 +40,7 @@ const contentSecurityPolicy = [
   "frame-ancestors 'none'",
   "img-src 'self' data:",
   "manifest-src 'self'",
-  "media-src 'self' data: blob:",
+  "media-src 'self'",
   "object-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
@@ -124,7 +120,7 @@ async function authenticateAccess(request: Request, env: Env): Promise<JWTPayloa
 function applyCommonSecurityHeaders(headers: Headers, requestUrl: URL): void {
   headers.set("Cross-Origin-Opener-Policy", "same-origin");
   headers.set("Cross-Origin-Resource-Policy", "same-origin");
-  headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=()");
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");

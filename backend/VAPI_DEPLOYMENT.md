@@ -138,10 +138,10 @@ npx.cmd wrangler d1 execute voice-agent --remote --command "SELECT notification_
 
 Cloudflare Workers are appropriate here for webhook authentication, validation, orchestration, D1 writes, Queue processing, dashboard APIs, and outbound WeCom HTTP calls.
 
-The following should remain outside ordinary Workers:
+The following are not part of this backend and remain owned by Vapi or the telephony provider:
 
-- local Qwen or other GPU-backed model inference;
-- local ASR/TTS engines and model files;
+- GPU-backed conversational model inference;
+- ASR/TTS engines and model files;
 - FFmpeg-style long-running audio processing;
 - raw phone media streaming or persistent SIP/TCP processes.
 
