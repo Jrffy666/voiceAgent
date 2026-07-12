@@ -147,6 +147,39 @@ jobs:
             backend/package-lock.json
             frontend/package-lock.json
 
+      - name: Verify production deployment configuration
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          VAPI_INGRESS_URL: ${{ vars.VAPI_INGRESS_URL }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in the production GitHub Environment}"
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the production GitHub Environment}"
+          : "${CF_ACCESS_CLIENT_ID:?Set CF_ACCESS_CLIENT_ID in the production GitHub Environment}"
+          : "${CF_ACCESS_CLIENT_SECRET:?Set CF_ACCESS_CLIENT_SECRET in the production GitHub Environment}"
+          : "${FRONTEND_URL:?Set FRONTEND_URL in the production GitHub Environment}"
+          : "${VAPI_INGRESS_URL:?Set VAPI_INGRESS_URL in the production GitHub Environment}"
+
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID must be a 32-character lowercase hexadecimal account ID"
+            exit 1
+          fi
+
+          for variable_name in FRONTEND_URL VAPI_INGRESS_URL; do
+            value="${!variable_name}"
+            if [[ "$value" != https://* ]]; then
+              echo "::error::${variable_name} must be an HTTPS URL"
+              exit 1
+            fi
+            if [[ "$value" == */ ]]; then
+              echo "::error::${variable_name} must not have a trailing slash"
+              exit 1
+            fi
+          done
+
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
@@ -190,18 +223,6 @@ jobs:
       - name: Deploy frontend Worker
         working-directory: frontend
         run: npx wrangler deploy --strict --message "github:${GITHUB_SHA}"
-
-      - name: Verify smoke-test configuration
-        env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
-          VAPI_INGRESS_URL: ${{ vars.VAPI_INGRESS_URL }}
-        run: |
-          : "${VAPI_INGRESS_URL:?Set VAPI_INGRESS_URL in the production GitHub Environment}"
-          : "${FRONTEND_URL:?Set FRONTEND_URL in the production GitHub Environment}"
-          : "${CF_ACCESS_CLIENT_ID:?Set CF_ACCESS_CLIENT_ID in the production GitHub Environment}"
-          : "${CF_ACCESS_CLIENT_SECRET:?Set CF_ACCESS_CLIENT_SECRET in the production GitHub Environment}"
 
       - name: Smoke-test Vapi ingress
         env:

@@ -6,6 +6,7 @@ This repository uses GitHub Actions as the only production deployment orchestrat
 
 ```text
 CI
+  -> production secret and URL gate
   -> existing D1 baseline guard
   -> D1 Time Travel restore point
   -> D1 migrations
@@ -41,6 +42,8 @@ Frontend CI
 
 Enable “Require review from Code Owners” so changes to production workflows, Wrangler configuration, and D1 migrations use the committed `.github/CODEOWNERS` rules.
 
+GitHub does not provide branch protection for private repositories on GitHub Free. For a private production repository, upgrade to GitHub Pro (or an applicable Team/Enterprise plan) before relying on enforced pull requests, required checks, or Code Owner review. If the repository remains private on GitHub Free, these controls are process-only and cannot prevent an administrator from pushing directly to `main`; the `production` Environment is still restricted to `main`, but that is not a substitute for branch protection.
+
 Do not push `main` until the GitHub Environment and Cloudflare credentials below exist.
 
 ### 2. Create the GitHub production Environment
@@ -64,6 +67,8 @@ Add Environment variables:
 FRONTEND_URL
 VAPI_INGRESS_URL
 ```
+
+The production job validates all four secrets and both URLs before installing dependencies, reading or migrating D1, or deploying a Worker. It also requires lowercase 32-character account IDs and full HTTPS URLs without trailing slashes, so a configuration error cannot produce a partial deployment.
 
 Use full HTTPS origins without a trailing slash, for example:
 
