@@ -1,0 +1,232 @@
+name: VoiceAgent CI/CD
+
+on:
+  pull_request:
+    branches:
+      - main
+      - "迭代分支"
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "data/d1/migrations/**"
+      - ".github/workflows/voiceagent-ci-cd.yml"
+  push:
+    branches:
+      - main
+      - "迭代分支"
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "data/d1/migrations/**"
+      - ".github/workflows/voiceagent-ci-cd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-ci:
+    name: Backend CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      WECOM_WEBHOOK_URL: https://example.invalid/ci
+      VAPI_WEBHOOK_SECRET: ci-placeholder-not-a-production-secret
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check legacy Node entry point
+        run: npm run typecheck
+
+      - name: Type-check Core Worker
+        run: npm run typecheck:worker
+
+      - name: Type-check Vapi ingress Worker
+        run: npm run typecheck:vapi-worker
+
+      - name: Check generated Worker bindings
+        run: |
+          npm run types:check:worker
+          npm run types:check:vapi-worker
+
+      - name: Run D1 tests
+        run: npm run test:d1
+
+      - name: Run Vapi ingress tests
+        run: npm run test:vapi
+
+      - name: Test CI helper scripts
+        run: npm run test:ci-scripts
+
+      - name: Verify the migration chain against local D1
+        env:
+          VOICEAGENT_D1_PERSIST_TO: ${{ runner.temp }}/voiceagent-d1
+        run: |
+          npx wrangler d1 migrations apply voice-agent --local --config wrangler.jsonc --persist-to "$VOICEAGENT_D1_PERSIST_TO"
+          npm run d1:schema:verify:local
+
+      - name: Bundle-check Core Worker
+        run: npx wrangler deploy --dry-run --config wrangler.jsonc --outdir "$RUNNER_TEMP/core"
+
+      - name: Bundle-check Vapi ingress Worker
+        run: npx wrangler deploy --dry-run --config wrangler.vapi.jsonc --outdir "$RUNNER_TEMP/vapi"
+
+  frontend-ci:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and verify production assets
+        run: npm run build
+
+      - name: Bundle-check frontend Worker
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/frontend"
+
+  deploy-production:
+    name: Deploy production
+    needs:
+      - backend-ci
+      - frontend-ci
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.FRONTEND_URL }}
+    concurrency:
+      group: voiceagent-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend production assets
+        working-directory: frontend
+        run: npm run build
+
+      - name: Check existing D1 migration baseline
+        working-directory: backend
+        run: npm run d1:baseline:check:remote
+
+      - name: List pending D1 migrations
+        working-directory: backend
+        run: npm run d1:migrations:list:remote
+
+      - name: Record D1 Time Travel restore point
+        working-directory: backend
+        run: npx wrangler d1 time-travel info voice-agent --config wrangler.jsonc
+
+      - name: Apply D1 migrations
+        working-directory: backend
+        run: npm run d1:migrate:remote
+
+      - name: Verify production D1 schema
+        working-directory: backend
+        run: npm run d1:schema:verify:remote
+
+      - name: Deploy Core Worker
+        working-directory: backend
+        run: npx wrangler deploy --config wrangler.jsonc --strict --message "github:${GITHUB_SHA}"
+
+      - name: Deploy Vapi ingress Worker
+        working-directory: backend
+        run: npx wrangler deploy --config wrangler.vapi.jsonc --strict --message "github:${GITHUB_SHA}"
+
+      - name: Deploy frontend Worker
+        working-directory: frontend
+        run: npx wrangler deploy --strict --message "github:${GITHUB_SHA}"
+
+      - name: Verify smoke-test configuration
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          VAPI_INGRESS_URL: ${{ vars.VAPI_INGRESS_URL }}
+        run: |
+          : "${VAPI_INGRESS_URL:?Set VAPI_INGRESS_URL in the production GitHub Environment}"
+          : "${FRONTEND_URL:?Set FRONTEND_URL in the production GitHub Environment}"
+          : "${CF_ACCESS_CLIENT_ID:?Set CF_ACCESS_CLIENT_ID in the production GitHub Environment}"
+          : "${CF_ACCESS_CLIENT_SECRET:?Set CF_ACCESS_CLIENT_SECRET in the production GitHub Environment}"
+
+      - name: Smoke-test Vapi ingress
+        env:
+          VAPI_INGRESS_URL: ${{ vars.VAPI_INGRESS_URL }}
+        run: |
+          status="$(curl --silent --show-error --retry 5 --retry-all-errors \
+            --output /dev/null --write-out '%{http_code}' \
+            "${VAPI_INGRESS_URL%/}/live")"
+          if [ "$status" != "200" ]; then
+            echo "::error::Vapi ingress smoke test returned HTTP ${status}"
+            exit 1
+          fi
+
+      - name: Smoke-test frontend to Core to D1
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: |
+          status="$(curl --silent --show-error --retry 5 --retry-all-errors \
+            --output /dev/null --write-out '%{http_code}' \
+            --header "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" \
+            --header "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}" \
+            "${FRONTEND_URL%/}/api/registrations")"
+          if [ "$status" != "200" ]; then
+            echo "::error::Authenticated dashboard smoke test returned HTTP ${status}"
+            exit 1
+          fi

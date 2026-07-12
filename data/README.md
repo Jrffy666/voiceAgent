@@ -1,83 +1,81 @@
 # Data Layer
 
-This folder owns the PostgreSQL schema for the voice-agent project.
+Production persistence uses Cloudflare D1. The versioned production schema is owned by `data/d1/migrations` and is bound to the Core Worker through `backend/wrangler.jsonc`.
 
 ```text
-postgres_schema.sql
+data/
+  d1/migrations/       production D1 migrations
+  postgres_schema.sql  historical/local PostgreSQL schema
 ```
 
-## Files
+The PostgreSQL file and local PostgreSQL scripts are retained only for legacy regression work. They must not be applied to production D1.
 
-```text
-postgres_schema.sql  PostgreSQL schema
-```
+## D1 migrations
 
-## Initialize
-
-From the `backend/` directory, initialize PostgreSQL:
+Create a migration from `backend`:
 
 ```powershell
+npx.cmd wrangler d1 migrations create voice-agent <migration-name> --config wrangler.jsonc
+```
+
+Apply and inspect migrations locally:
+
+```powershell
+npm.cmd run d1:migrate:local
+npm.cmd run d1:schema:verify:local
+npm.cmd run test:d1
+```
+
+Production migrations are applied by `.github/workflows/voiceagent-ci-cd.yml` before the Core Worker is deployed. The workflow runs these gates:
+
+```text
+existing migration baseline check
+  -> D1 Time Travel restore point
+  -> pending migrations
+  -> required schema verification
+  -> Core Worker deployment
+```
+
+For the first CI/CD rollout, inspect the remote migration ledger before enabling production deployment:
+
+```powershell
+cd backend
+npm.cmd run d1:migrations:list:remote
+npm.cmd run d1:baseline:check:remote
+```
+
+If production tables exist but `0001_initial.sql` is not recorded, stop. Do not apply the migration or manually edit `d1_migrations` without a reviewed baseline plan.
+
+## Migration rules
+
+- Never edit a migration that has been applied to any shared environment.
+- Use expand/contract migrations: add compatible structures first, deploy compatible code, and remove old structures in a later release.
+- Do not combine destructive schema changes with the code release that first stops using the old schema.
+- Worker rollback does not roll back D1 or Queues.
+- Treat D1 Time Travel as disaster recovery, not as a routine down migration.
+
+## Production tables
+
+The current D1 migration chain creates:
+
+```text
+visitor_sessions
+visitor_registrations
+conversation_turns
+guard_notifications
+session_locks
+telephony_calls
+telephony_events
+telephony_turns
+vapi_tool_calls
+```
+
+## Legacy local PostgreSQL
+
+To run the retained local PostgreSQL regression stack:
+
+```powershell
+docker compose -f docker-compose.postgres.yml up -d
+cd backend
 npm.cmd run db:init
 ```
-
-If Docker is not used, start the project-local PostgreSQL instance from the project root:
-
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\scripts\init_local_postgres.ps1
-```
-
-## Tables
-
-### visitor_sessions
-
-One row per visitor handling process.
-
-Purpose:
-
-- Connects multiple conversation turns into one flow.
-- Stores current collection status.
-- Tracks whether the flow is collecting, completed, cancelled, or failed.
-- Keeps the current field snapshot for quick recovery.
-
-### visitor_registrations
-
-One row per completed visitor registration.
-
-Purpose:
-
-- Stores the business result that the guard cares about.
-- Requires plate number, target company, phone, visit reason, and entry time.
-- Visitor name is optional.
-
-### conversation_turns
-
-One row per user-agent turn.
-
-Purpose:
-
-- Records what the visitor said and what the agent replied.
-- Stores extracted fields, rejected fields, missing fields, and raw model output.
-- Supports debugging, replay, and regression-test generation.
-
-### guard_notifications
-
-One row per notification attempt sent to the guard.
-
-Purpose:
-
-- Records the notification content and channel.
-- Tracks pending, sent, and failed notification states.
-- Tracks retry attempts for the backend notification outbox worker.
-- Keeps notification failures separate from registration completion.
-
-### telephony_calls
-
-One row per provider call. It binds the provider call ID and caller ID to exactly one visitor session, stores the lifecycle state, and keeps the timestamps needed for the 25-second target.
-
-### telephony_events
-
-An idempotent provider-event log. The `(call_id, provider_event_id)` constraint makes webhook and AGI retries safe while retaining the original payload for diagnosis.
-
-### telephony_turns
-
-One row per spoken turn. It stores the transcript, reply, recording reference, ASR confidence, and per-stage ASR/LLM/validation/notification/TTS latency measurements.

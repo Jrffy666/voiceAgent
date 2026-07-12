@@ -1,5 +1,3 @@
 # Copy to .dev.vars for local Cloudflare Worker development.
-BACKEND_ORIGIN=http://127.0.0.1:3000
-BACKEND_API_KEY=local-development-key
 ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
 ACCESS_AUD=local-development-audience

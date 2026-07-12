@@ -34,6 +34,9 @@ npm.cmd run typecheck:worker
 npm.cmd run typecheck:vapi-worker
 npm.cmd run test:d1
 npm.cmd run test:vapi
+npm.cmd run test:ci-scripts
+npm.cmd run types:check:worker
+npm.cmd run types:check:vapi-worker
 ```
 
 Run Workers locally:
@@ -62,5 +65,23 @@ Required production secrets:
 Do not commit either value. Use an untracked `.dev.vars` file only for local secrets.
 
 The main dashboard APIs remain under `/api/*`. The `/internal/vapi/*` routes are reachable only through Service Bindings and are not exposed by the frontend proxy.
+
+## CI/CD
+
+GitHub Actions is the only production deployment orchestrator. Pull requests and pushes to `迭代分支` run validation only. After validation and GitHub Environment approval, `main` deploys in this order:
+
+```text
+D1 baseline guard
+  -> D1 migrations
+  -> required schema verification
+  -> Core Worker
+  -> Vapi ingress Worker
+  -> frontend Worker
+  -> smoke tests
+```
+
+The D1 baseline guard blocks an existing manually-created schema whose `d1_migrations` ledger is missing. The schema verifier runs after migrations and before any Worker upload.
+
+See [docs/CI_CD.md](../docs/CI_CD.md) for the required GitHub Environment, Cloudflare token, Access Service Token, and first-deployment procedure.
 
 See [VAPI_DEPLOYMENT.md](./VAPI_DEPLOYMENT.md) for migration, deployment, and Vapi dashboard setup.

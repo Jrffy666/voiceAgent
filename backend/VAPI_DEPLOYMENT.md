@@ -92,6 +92,8 @@ npm.cmd run deploy:worker
 npm.cmd run deploy:vapi-worker
 ```
 
+For normal production releases, use `.github/workflows/voiceagent-ci-cd.yml` instead of running these commands manually. The workflow also performs the D1 baseline guard, schema verification, frontend deployment, and smoke tests. Complete the one-time setup in [`docs/CI_CD.md`](../docs/CI_CD.md) first.
+
 Core has no public `workers.dev` URL. Ingress receives a URL similar to:
 
 ```text
