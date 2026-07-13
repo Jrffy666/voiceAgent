@@ -124,9 +124,6 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: production
-      url: ${{ vars.FRONTEND_URL }}
     concurrency:
       group: voiceagent-production
       cancel-in-progress: false
@@ -156,12 +153,12 @@ jobs:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
           VAPI_INGRESS_URL: ${{ vars.VAPI_INGRESS_URL }}
         run: |
-          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in the production GitHub Environment}"
-          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the production GitHub Environment}"
-          : "${CF_ACCESS_CLIENT_ID:?Set CF_ACCESS_CLIENT_ID in the production GitHub Environment}"
-          : "${CF_ACCESS_CLIENT_SECRET:?Set CF_ACCESS_CLIENT_SECRET in the production GitHub Environment}"
-          : "${FRONTEND_URL:?Set FRONTEND_URL in the production GitHub Environment}"
-          : "${VAPI_INGRESS_URL:?Set VAPI_INGRESS_URL in the production GitHub Environment}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID as a repository Actions secret}"
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN as a repository Actions secret}"
+          : "${CF_ACCESS_CLIENT_ID:?Set CF_ACCESS_CLIENT_ID as a repository Actions secret}"
+          : "${CF_ACCESS_CLIENT_SECRET:?Set CF_ACCESS_CLIENT_SECRET as a repository Actions secret}"
+          : "${FRONTEND_URL:?Set FRONTEND_URL as a repository Actions variable}"
+          : "${VAPI_INGRESS_URL:?Set VAPI_INGRESS_URL as a repository Actions variable}"
 
           if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]; then
             echo "::error::CLOUDFLARE_ACCOUNT_ID must be a 32-character lowercase hexadecimal account ID"

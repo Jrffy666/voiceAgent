@@ -42,17 +42,17 @@ Frontend CI
 
 Enable “Require review from Code Owners” so changes to production workflows, Wrangler configuration, and D1 migrations use the committed `.github/CODEOWNERS` rules.
 
-GitHub does not provide branch protection for private repositories on GitHub Free. For a private production repository, upgrade to GitHub Pro (or an applicable Team/Enterprise plan) before relying on enforced pull requests, required checks, or Code Owner review. If the repository remains private on GitHub Free, these controls are process-only and cannot prevent an administrator from pushing directly to `main`; the `production` Environment is still restricted to `main`, but that is not a substitute for branch protection.
+GitHub does not provide branch protection for private repositories on GitHub Free. For a private production repository, upgrade to GitHub Pro (or an applicable Team/Enterprise plan) before relying on enforced pull requests, required checks, or Code Owner review. If the repository remains private on GitHub Free, these controls are process-only and cannot prevent an administrator from pushing directly to `main`; the workflow's deployment condition still rejects non-`main` refs, but that is not a substitute for branch protection.
 
-Do not push `main` until the GitHub Environment and Cloudflare credentials below exist.
+Do not push `main` until the GitHub Actions repository configuration and Cloudflare credentials below exist.
 
-### 2. Create the GitHub production Environment
+### 2. Configure GitHub repository secrets and variables
 
-In GitHub, open `Settings -> Environments` and create `production`.
+This repository uses repository-level Actions secrets and variables so production deployment works for a private repository on GitHub Free. In GitHub, open `Settings -> Secrets and variables -> Actions`.
 
-Restrict deployment branches to protected branches or specifically to `main`. Add a required reviewer when the repository plan supports it.
+GitHub Free does not make Environments available to private repositories, so `deploy-production` intentionally has no `environment` key. See GitHub's documentation for [managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and [creating repository secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets#creating-secrets-for-a-repository).
 
-Add Environment secrets:
+Add Repository secrets:
 
 ```text
 CLOUDFLARE_ACCOUNT_ID
@@ -61,14 +61,16 @@ CF_ACCESS_CLIENT_ID
 CF_ACCESS_CLIENT_SECRET
 ```
 
-Add Environment variables:
+Add Repository variables:
 
 ```text
 FRONTEND_URL
 VAPI_INGRESS_URL
 ```
 
-The production job validates all four secrets and both URLs before installing dependencies, reading or migrating D1, or deploying a Worker. It also requires lowercase 32-character account IDs and full HTTPS URLs without trailing slashes, so a configuration error cannot produce a partial deployment.
+The production job only runs from `main` on a push or manual dispatch. It validates all four secrets and both URLs before installing dependencies, reading or migrating D1, or deploying a Worker. It also requires lowercase 32-character account IDs and full HTTPS URLs without trailing slashes, so a configuration error cannot produce a partial deployment.
+
+Repository secrets do not provide environment-level reviewers or environment-specific isolation. Keep write access narrow because anyone who can modify and run trusted workflows can potentially use repository secrets.
 
 Use full HTTPS origins without a trailing slash, for example:
 
@@ -110,7 +112,7 @@ voice-agent-frontend:
 
 ### 5. Create the Access smoke-test identity
 
-Create a Cloudflare Access Service Token for GitHub Actions and add a Service Auth policy for the frontend Access application. Store the generated client ID and client secret as `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` in the GitHub `production` Environment.
+Create a Cloudflare Access Service Token for GitHub Actions and add a Service Auth policy for the frontend Access application. Store the generated client ID and client secret as repository Actions secrets named `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
 
 The workflow uses this identity to request `/api/registrations` without printing the response body. That validates the protected frontend, Service Binding, Core Worker, and D1 read path.
 
@@ -162,7 +164,7 @@ git commit -m "ci: add Cloudflare production pipeline"
 git push origin 迭代分支
 ```
 
-This push runs CI only. Create or update `main` through a reviewed pull request. The first `main` push will wait on the GitHub `production` Environment before it can read deployment secrets or modify Cloudflare.
+This push runs CI only. Create or update `main` through a reviewed pull request. On the first `main` push, the production configuration gate runs before any D1 operation or Worker deployment.
 
 ## Migration and rollback policy
 
