@@ -1,14 +1,12 @@
 # Cloudflare Workers Deployment
 
-The frontend is deployed as Cloudflare Workers Static Assets with an edge Worker in front of every application route. The Worker performs three jobs:
+The frontend is deployed as Cloudflare Workers Static Assets with an edge Worker in front of every route. It is not a Cloudflare Pages project.
 
-1. Validate the Cloudflare Access JWT for every HTML and API request.
-2. Proxy the allowlisted same-origin API routes to the HTTPS backend.
-3. Inject the backend API key from an encrypted Worker secret.
+The edge Worker:
 
-The browser never receives the backend origin or backend API key.
-
-## Architecture
+1. validates the Cloudflare Access JWT for HTML and API requests;
+2. serves the Vite build from `dist`;
+3. forwards the allowlisted same-origin API routes through the `API` Service Binding to `voice-agent-api`.
 
 ```text
 Browser
@@ -16,44 +14,47 @@ Browser
   -> voice-agent-frontend Worker
        -> static assets from dist
        -> /api/*, /health, /ready, /live
-            -> HTTPS backend with X-API-Key
+            -> API Service Binding
+            -> voice-agent-api
 ```
+
+The browser never receives a backend origin or backend credential. `BACKEND_ORIGIN` and `BACKEND_API_KEY` belonged to the retired public-HTTP proxy design and are not used by the current Worker.
 
 ## Required Cloudflare setup
 
 1. Create a Cloudflare Zero Trust organization and connect the required identity provider.
-2. Create an Access application for the production hostname or the Worker.
-3. Add an Allow policy limited to the guard-console users or group. Require MFA for production.
-4. Copy the Access team domain and the Application Audience (AUD) value.
-5. Ensure the backend has a public HTTPS origin, uses `AUTH_MODE=api_key`, and uses the same strong key configured below.
+2. Create an Access application for the production frontend hostname.
+3. Add an Allow policy limited to guard-console users or groups. Require MFA for production users.
+4. Configure `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` as encrypted secrets on `voice-agent-frontend`.
+5. Ensure `voice-agent-api` exists in the same Cloudflare account before deploying the frontend, because the frontend has a Service Binding to it.
 
-The Worker fails closed when the Access JWT or any required setting is missing. A deployment is not publicly usable before Access is configured.
+The Worker fails closed when the Access JWT or either required setting is missing.
 
 ## Production secrets
 
-Create `frontend/.env.production` from `.env.production.example` and replace every placeholder:
+Set the two runtime secrets once through the Cloudflare dashboard or Wrangler:
 
-```text
-BACKEND_ORIGIN=https://api.example.com
-BACKEND_API_KEY=<strong-backend-api-key>
-ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
-ACCESS_AUD=<access-application-aud>
+```powershell
+cd frontend
+npx.cmd wrangler secret put ACCESS_TEAM_DOMAIN
+npx.cmd wrangler secret put ACCESS_AUD
 ```
 
-The deploy command uploads these values as encrypted Worker secrets. `.env.production` is ignored by Git. Do not use `VITE_*` for any secret because Vite embeds those variables in the public bundle.
+`wrangler.jsonc` declares these names through `secrets.required`. That declaration validates that the deployed Worker already has them; it does not upload `.env.production` automatically. A regular `wrangler deploy` preserves existing encrypted secrets.
 
-## Deploy
+If a controlled secret rotation must happen with the code deployment, use Wrangler's explicit `--secrets-file` option from a protected CI environment. Never commit the populated file.
+
+## Manual deploy
 
 Run from `frontend`:
 
 ```powershell
 npm ci
-npm run deploy
+npm run build
+npx.cmd wrangler deploy --strict
 ```
 
-`npm run deploy` performs the production build, verifies the bundle, uploads the secrets, and deploys the Worker plus `dist` assets.
-
-The Worker configuration is in `wrangler.jsonc`. SPA fallback is explicit so direct requests and refreshes continue to serve the Records dashboard.
+The production CI/CD workflow builds and deploys the frontend only after the D1 migration, Core Worker, and Vapi ingress steps have succeeded. See [`docs/CI_CD.md`](../docs/CI_CD.md).
 
 ## Local full-stack preview
 
@@ -63,35 +64,34 @@ Create `frontend/.dev.vars` from `.dev.vars.example`, then run:
 npm run preview:cloudflare
 ```
 
-The preview command enables the Access bypass only for `localhost`, `127.0.0.1`, or `[::1]`. The same flag cannot bypass authentication on a deployed hostname.
+The preview command enables the Access bypass only for `localhost`, `127.0.0.1`, or `[::1]`. It cannot bypass authentication on a deployed hostname.
 
 The regular `npm run dev` command remains available for Vite-only development and uses `VITE_BACKEND_PROXY_TARGET`.
 
 ## Exposed backend routes
 
-The Worker proxies only the routes used by this frontend:
+The Worker proxies only these routes:
 
 ```text
-GET  /health
-GET  /ready
-GET  /live
-GET  /api/registrations
-GET  /api/sessions
-GET  /api/sessions/:id
-GET  /api/notifications
+GET/HEAD  /health
+GET/HEAD  /ready
+GET/HEAD  /live
+GET       /api/registrations
+GET       /api/sessions
+GET       /api/sessions/:id
+GET       /api/notifications
 ```
 
-Other `/api/*` routes return an edge `404` and are never sent to the backend.
+Other `/api/*` routes return an edge `404` and are never sent to Core.
 
 ## Security behavior
 
-- Cloudflare Access JWTs are verified with the account JWKS, expected issuer, audience, expiry, and RS256 signature.
-- Browser-provided cookies, authorization headers, API keys, origins, and forwarded identity headers are removed before proxying.
-- API responses are always marked `Cache-Control: no-store`.
+- Access JWTs are verified against the account JWKS, issuer, audience, expiry, and RS256 signature.
+- Browser cookies, authorization headers, API keys, origins, and forwarded identity headers are removed before proxying.
+- API responses are marked `Cache-Control: no-store`.
 - HTML responses include a restrictive Content Security Policy and browser security headers.
-- Hashed Vite assets under `/assets/*` bypass Worker execution and keep Cloudflare static-asset caching and pricing behavior.
-- The backend should reject direct requests without its API key. Restrict the backend origin further with firewall rules or Cloudflare Tunnel when possible.
+- Hashed Vite assets under `/assets/*` bypass Worker execution and retain static-asset caching behavior.
 
 ## Preview deployments
 
-Do not connect an unprotected preview hostname to production data. Protect previews with an Access policy and use a staging backend/key, or keep previews local until a separate staging environment exists.
+Do not deploy PR branches with the production Wrangler configuration. Its Service Binding points to the production Core Worker. Create a separate staging D1 database, Queues, Workers, Access application, and secrets before enabling remote preview deployments.

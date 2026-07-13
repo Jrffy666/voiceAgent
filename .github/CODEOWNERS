@@ -1,0 +1,4 @@
+# Production deployment and schema changes require repository-owner review.
+/.github/workflows/ @Jrffy666
+/backend/wrangler*.jsonc @Jrffy666
+/data/d1/migrations/ @Jrffy666

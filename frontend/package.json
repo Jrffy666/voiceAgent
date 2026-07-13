@@ -8,7 +8,9 @@
   },
   "scripts": {
     "dev": "vite --configLoader native --host 127.0.0.1",
-    "build": "tsc -b && vite --configLoader native build && node scripts/verify-dist.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:worker": "tsc --noEmit -p tsconfig.worker.json",
+    "build": "npm run typecheck:worker && tsc -b && vite --configLoader native build && node scripts/verify-dist.mjs",
     "preview": "vite --configLoader native preview --host 127.0.0.1",
     "preview:cloudflare": "npm run build && wrangler dev --var DEV_AUTH_BYPASS:true",
     "deploy": "npm run build && wrangler deploy",

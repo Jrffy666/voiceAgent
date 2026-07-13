@@ -113,16 +113,23 @@ Run agent tests:
 
 ### data
 
-Implemented. The backend uses PostgreSQL for persistence.
+Implemented. Production persistence uses Cloudflare D1. Versioned production migrations live in `data/d1/migrations` and are applied before the Core Worker is deployed.
 
-The active PostgreSQL schema defines:
+The active D1 schema defines:
 
 ```text
 visitor_sessions
 visitor_registrations
 conversation_turns
 guard_notifications
+session_locks
+telephony_calls
+telephony_events
+telephony_turns
+vapi_tool_calls
 ```
+
+`data/postgres_schema.sql` and the local PostgreSQL startup scripts are retained only for historical/local regression work. They are not production deployment inputs.
 
 Optional local PostgreSQL:
 
@@ -150,25 +157,27 @@ Stop the project-local instance:
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\stop_local_postgres.ps1
 ```
 
-Initialize the active database:
+Initialize the legacy local PostgreSQL database:
 
 ```powershell
 cd backend
 npm.cmd run db:init
 ```
 
-Database schema initialization is explicit. Backend startup does not create or update tables automatically.
+Production D1 schema changes are explicit migrations. See `data/README.md` and `docs/CI_CD.md`.
 
 ### backend
 
-Initial MVP implemented.
+Production Workers implemented.
 
-Recommended stack:
+Production stack:
 
 ```text
-TypeScript + Node.js + Fastify
-PostgreSQL through `pg`
+TypeScript + Cloudflare Workers
+D1 + Queues + Service Bindings
 ```
+
+The Node.js/Fastify/PostgreSQL entry point remains only for local legacy compatibility.
 
 Backend responsibilities:
 
@@ -194,7 +203,7 @@ POST /internal/vapi/register
 POST /internal/vapi/events
 ```
 
-`/live` checks only the Worker process. `/ready` and `/health` check D1 schema readiness and the external Vapi dependency.
+`/live` checks only the Worker process. `/ready` and `/health` check D1 connectivity and report Vapi as an external provider; production CI separately verifies the migration ledger and required tables.
 
 Start the backend:
 
@@ -204,7 +213,7 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Security defaults:
+Legacy local Node security defaults:
 
 ```text
 AUTH_MODE=dev
@@ -220,7 +229,7 @@ AUTH_MODE=api_key
 BACKEND_API_KEY=<strong-secret>
 ```
 
-Protected API clients should send:
+Legacy local protected API clients should send:
 
 ```text
 X-API-Key: <strong-secret>
@@ -272,6 +281,23 @@ Active production sequence:
 
 The local agent/database startup path below is retained for regression work; it
 is not required by the Cloudflare/Vapi production path.
+
+## CI/CD
+
+GitHub Actions runs backend tests, D1 migration tests, Worker binding checks, frontend build verification, and Wrangler dry-run bundles. Only the protected `main` branch may deploy production.
+
+Production deployment order is:
+
+```text
+D1 baseline guard
+  -> D1 migrations and schema gate
+  -> Core Worker
+  -> Vapi ingress Worker
+  -> frontend Worker
+  -> authenticated smoke tests
+```
+
+Complete the external GitHub and Cloudflare setup in [`docs/CI_CD.md`](docs/CI_CD.md) before the first push to `main`.
 
 ## One-Click Local Startup
 
