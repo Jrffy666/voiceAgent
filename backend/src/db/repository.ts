@@ -109,14 +109,6 @@ export class Repository implements TelephonyRepository {
     return notification;
   }
 
-  async listSessions(limit = 50): Promise<VisitorSessionRow[]> {
-    const result = await this.query<VisitorSessionRow>(
-      "SELECT * FROM visitor_sessions ORDER BY last_activity_at DESC LIMIT $1",
-      [limit],
-    );
-    return result.rows;
-  }
-
   async listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]> {
     const result = await this.query<ConversationTurnRow>(
       "SELECT * FROM conversation_turns WHERE session_id = $1 ORDER BY turn_index ASC",

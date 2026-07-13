@@ -93,12 +93,6 @@ export class MemoryRepository implements TelephonyRepository {
     throw new Error(`Notification not found: ${input.notificationId}`);
   }
 
-  async listSessions(limit = 50): Promise<VisitorSessionRow[]> {
-    return [...this.sessions.values()]
-      .sort((left, right) => right.last_activity_at.localeCompare(left.last_activity_at))
-      .slice(0, limit);
-  }
-
   async listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]> {
     return this.turns.get(sessionId) ?? [];
   }

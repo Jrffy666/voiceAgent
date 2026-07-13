@@ -1,4 +1,4 @@
-import type { GuardNotification, VisitorRegistration, VisitorSession } from "./types";
+import type { GuardNotification, VisitorRegistration } from "./types";
 
 export const sampleRegistrations: VisitorRegistration[] = [
   {
@@ -64,44 +64,5 @@ export const sampleNotifications: GuardNotification[] = [
     failure_reason: null,
     created_at: "2026-06-24 15:42:36",
     sent_at: "2026-06-24 15:42:37",
-  },
-];
-
-export const sampleSessions: VisitorSession[] = [
-  {
-    session_id: "demo-session-1",
-    status: "completed",
-    current_fields_json: "{}",
-    current_fields: {
-      plate_number: "沪A12345",
-      target_company: "蓝色鲸鱼科技",
-      phone: "13800001234",
-      visit_reason: "送货",
-      entry_time: "2026-06-24 16:28:10",
-    },
-    started_at: "2026-06-24 16:27:50",
-    last_activity_at: "2026-06-24 16:28:10",
-    completed_at: "2026-06-24 16:28:10",
-    failure_reason: null,
-    created_at: "2026-06-24 16:27:50",
-    updated_at: "2026-06-24 16:28:10",
-  },
-  {
-    session_id: "demo-session-2",
-    status: "completed",
-    current_fields_json: "{}",
-    current_fields: {
-      plate_number: "晋B888222",
-      target_company: "KB有限公司",
-      phone: "13316597384",
-      visit_reason: "设备检修",
-      entry_time: "2026-06-24 15:42:36",
-    },
-    started_at: "2026-06-24 15:41:55",
-    last_activity_at: "2026-06-24 15:42:36",
-    completed_at: "2026-06-24 15:42:36",
-    failure_reason: null,
-    created_at: "2026-06-24 15:41:55",
-    updated_at: "2026-06-24 15:42:36",
   },
 ];
