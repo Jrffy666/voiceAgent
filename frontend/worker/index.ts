@@ -108,9 +108,9 @@ async function authenticateAccess(request: Request, env: Env): Promise<JWTPayloa
       audience,
       issuer,
     });
-    if (!result.payload.sub) {
-      throw new Error("Access token subject is missing");
-    }
+    // Cloudflare application JWTs authenticated with a Service Token use an
+    // empty `sub`. Signature, issuer, and audience verification above are the
+    // authorization boundary; identity headers remain optional downstream.
     return result.payload;
   } catch {
     throw new AccessAuthenticationError("Cloudflare Access token is invalid");
