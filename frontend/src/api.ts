@@ -4,7 +4,6 @@ import type {
   RegistrationSearch,
   SessionDetail,
   VisitorRegistration,
-  VisitorSession,
 } from "./types";
 
 function resolveApiBaseUrl(): string {
@@ -68,11 +67,6 @@ export async function getRegistrations(search: RegistrationSearch, limit = 100):
 
   const body = await fetchJson<{ registrations: VisitorRegistration[] }>(`/api/registrations?${params.toString()}`);
   return body.registrations;
-}
-
-export async function getSessions(): Promise<VisitorSession[]> {
-  const body = await fetchJson<{ sessions: VisitorSession[] }>("/api/sessions");
-  return body.sessions;
 }
 
 export async function getNotifications(): Promise<GuardNotification[]> {

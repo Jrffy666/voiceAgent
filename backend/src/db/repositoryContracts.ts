@@ -17,7 +17,6 @@ export type RegistrationFields = Required<
 export interface QueryRepository {
   getSession(sessionId: string): Promise<VisitorSessionRow | null>;
   getSessionFields(session: VisitorSessionRow): VisitorFields;
-  listSessions(limit?: number): Promise<VisitorSessionRow[]>;
   listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]>;
   getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null>;
   listNotificationsBySession(sessionId: string): Promise<GuardNotificationRow[]>;

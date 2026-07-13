@@ -13,7 +13,6 @@ import { parseJson } from "../utils/json";
 interface QueryRepository {
   getSession(sessionId: string): Promise<VisitorSessionRow | null>;
   getSessionFields(session: VisitorSessionRow): VisitorFields;
-  listSessions(limit?: number): Promise<VisitorSessionRow[]>;
   listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]>;
   getRegistrationBySession(sessionId: string): Promise<VisitorRegistrationRow | null>;
   listNotificationsBySession(sessionId: string): Promise<GuardNotificationRow[]>;
@@ -55,12 +54,6 @@ function serializeSession(repository: QueryRepository, session: VisitorSessionRo
 }
 
 export async function registerQueryRoutes(app: FastifyInstance, repository: QueryRepository): Promise<void> {
-  app.get("/api/sessions", async () => {
-    return {
-      sessions: (await repository.listSessions()).map((session) => serializeSession(repository, session)),
-    };
-  });
-
   app.get<{ Params: { sessionId: string } }>("/api/sessions/:sessionId", async (request) => {
     const session = await repository.getSession(request.params.sessionId);
     if (!session) {

@@ -221,13 +221,6 @@ export class D1Repository implements AppRepository {
     return receipt;
   }
 
-  async listSessions(limit = 50): Promise<VisitorSessionRow[]> {
-    return this.all<VisitorSessionRow>(
-      "SELECT * FROM visitor_sessions ORDER BY last_activity_at DESC LIMIT ?",
-      limit,
-    );
-  }
-
   async listConversationTurns(sessionId: string): Promise<ConversationTurnRow[]> {
     return this.all<ConversationTurnRow>(
       "SELECT * FROM conversation_turns WHERE session_id = ? ORDER BY turn_index ASC",

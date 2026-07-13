@@ -77,7 +77,6 @@ GET/HEAD  /health
 GET/HEAD  /ready
 GET/HEAD  /live
 GET       /api/registrations
-GET       /api/sessions
 GET       /api/sessions/:id
 GET       /api/notifications
 ```

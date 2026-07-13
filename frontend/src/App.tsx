@@ -6,7 +6,6 @@ import {
   Database,
   FileText,
   Loader2,
-  MessageSquareText,
   Phone,
   RefreshCw,
   Search,
@@ -21,10 +20,9 @@ import {
   getNotifications,
   getRegistrations,
   getSessionDetail,
-  getSessions,
 } from "./api";
 import { filterRegistrations, hasSearch } from "./search";
-import { sampleNotifications, sampleRegistrations, sampleSessions } from "./sampleData";
+import { sampleNotifications, sampleRegistrations } from "./sampleData";
 import type {
   BackendHealth,
   GuardNotification,
@@ -32,7 +30,6 @@ import type {
   RegistrationSearch,
   SessionDetail,
   VisitorRegistration,
-  VisitorSession,
 } from "./types";
 
 const demoDataEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_DATA === "true";
@@ -292,16 +289,13 @@ function SearchPanel({
 
 function SummaryStrip({
   registrations,
-  sessions,
   notifications,
 }: {
   registrations: VisitorRegistration[];
-  sessions: VisitorSession[];
   notifications: GuardNotification[];
 }) {
   const visibleRegistrationIds = new Set(registrations.map((registration) => registration.registration_id));
   const visibleNotifications = notifications.filter((notification) => visibleRegistrationIds.has(notification.registration_id));
-  const activeSessions = sessions.filter((session) => session.status === "collecting").length;
   const sentNotifications = visibleNotifications.filter((notification) => notification.status === "sent").length;
   const failedNotifications = visibleNotifications.filter((notification) => notification.status === "failed").length;
 
@@ -311,11 +305,6 @@ function SummaryStrip({
         <FileText size={18} />
         <span>登记</span>
         <strong>{registrations.length}</strong>
-      </div>
-      <div className="summaryItem">
-        <MessageSquareText size={18} />
-        <span>会话中</span>
-        <strong>{activeSessions}</strong>
       </div>
       <div className="summaryItem">
         <Bell size={18} />
@@ -483,7 +472,6 @@ function App() {
   const [submittedSearch, setSubmittedSearch] = useState<RegistrationSearch>(emptySearch);
   const [registrations, setRegistrations] = useState<VisitorRegistration[]>([]);
   const [notifications, setNotifications] = useState<GuardNotification[]>([]);
-  const [sessions, setSessions] = useState<VisitorSession[]>([]);
   const [health, setHealth] = useState<BackendHealth | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
@@ -503,11 +491,10 @@ function App() {
     setLoading(true);
     setError(null);
     try {
-      const [healthResult, registrationsResult, notificationsResult, sessionsResult] = await Promise.allSettled([
+      const [healthResult, registrationsResult, notificationsResult] = await Promise.allSettled([
         getHealth(),
         getRegistrations(nextSearch, 100),
         getNotifications(),
-        getSessions(),
       ]);
 
       const healthValue = healthResult.status === "fulfilled" ? healthResult.value : null;
@@ -523,16 +510,13 @@ function App() {
           : demoDataEnabled
             ? sampleNotifications
             : [];
-      const sessionValues =
-        sessionsResult.status === "fulfilled" ? sessionsResult.value : demoDataEnabled ? sampleSessions : [];
-      const anyRejected = [healthResult, registrationsResult, notificationsResult, sessionsResult].some(
+      const anyRejected = [healthResult, registrationsResult, notificationsResult].some(
         (result) => result.status === "rejected",
       );
 
       setHealth(healthValue);
       setRegistrations(registrationValues);
       setNotifications(notificationValues);
-      setSessions(sessionValues);
       setOffline(anyRejected);
       setError(
         anyRejected
@@ -647,7 +631,7 @@ function App() {
               onSubmit={handleSubmit}
               onReset={handleReset}
             />
-            <SummaryStrip registrations={visibleRegistrations} sessions={sessions} notifications={notifications} />
+            <SummaryStrip registrations={visibleRegistrations} notifications={notifications} />
             <RecordsTable
               registrations={visibleRegistrations}
               notificationMap={notificationMap}

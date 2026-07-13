@@ -182,11 +182,6 @@ async function handleFetch(request: Request, env: WorkerEnv): Promise<Response> 
     });
   }
 
-  if (request.method === "GET" && pathname === "/api/sessions") {
-    return json({
-      sessions: (await repository.listSessions()).map((session) => serializedSession(repository, session)),
-    });
-  }
   const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)$/);
   if (request.method === "GET" && sessionMatch) {
     const sessionId = decodeURIComponent(sessionMatch[1]);
