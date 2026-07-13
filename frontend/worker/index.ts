@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
 
 interface AssetBinding {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
@@ -17,8 +17,24 @@ interface BackendRoute {
   path: RegExp;
 }
 
+type AccessAuthenticationFailure =
+  | "audience_mismatch"
+  | "claim_invalid"
+  | "issuer_mismatch"
+  | "jwks_unavailable"
+  | "signing_key_not_found"
+  | "signature_invalid"
+  | "token_expired"
+  | "token_invalid"
+  | "token_missing";
+
 class WorkerConfigurationError extends Error {}
-class AccessAuthenticationError extends Error {}
+class AccessAuthenticationError extends Error {
+  constructor(readonly reason: AccessAuthenticationFailure) {
+    super("Cloudflare Access token is invalid");
+    this.name = "AccessAuthenticationError";
+  }
+}
 
 const accessJwks = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -89,6 +105,35 @@ function getAccessJwks(issuer: string): ReturnType<typeof createRemoteJWKSet> {
   return created;
 }
 
+function classifyAccessFailure(error: unknown): AccessAuthenticationFailure {
+  if (error instanceof errors.JWTExpired) {
+    return "token_expired";
+  }
+  if (error instanceof errors.JWTClaimValidationFailed) {
+    if (error.claim === "aud") {
+      return "audience_mismatch";
+    }
+    if (error.claim === "iss") {
+      return "issuer_mismatch";
+    }
+    return "claim_invalid";
+  }
+  if (error instanceof errors.JWSSignatureVerificationFailed) {
+    return "signature_invalid";
+  }
+  if (error instanceof errors.JWKSNoMatchingKey) {
+    return "signing_key_not_found";
+  }
+  if (
+    error instanceof errors.JWKSInvalid ||
+    error instanceof errors.JWKSMultipleMatchingKeys ||
+    error instanceof errors.JWKSTimeout
+  ) {
+    return "jwks_unavailable";
+  }
+  return "token_invalid";
+}
+
 async function authenticateAccess(request: Request, env: Env): Promise<JWTPayload> {
   const requestUrl = new URL(request.url);
   if (canBypassAccess(requestUrl, env)) {
@@ -99,7 +144,7 @@ async function authenticateAccess(request: Request, env: Env): Promise<JWTPayloa
   const audience = requiredEnv(env.ACCESS_AUD, "ACCESS_AUD");
   const token = request.headers.get("Cf-Access-Jwt-Assertion")?.trim();
   if (!token) {
-    throw new AccessAuthenticationError("Cloudflare Access token is missing");
+    throw new AccessAuthenticationError("token_missing");
   }
 
   try {
@@ -112,8 +157,8 @@ async function authenticateAccess(request: Request, env: Env): Promise<JWTPayloa
     // empty `sub`. Signature, issuer, and audience verification above are the
     // authorization boundary; identity headers remain optional downstream.
     return result.payload;
-  } catch {
-    throw new AccessAuthenticationError("Cloudflare Access token is invalid");
+  } catch (error) {
+    throw new AccessAuthenticationError(classifyAccessFailure(error));
   }
 }
 
@@ -277,7 +322,16 @@ export default {
       if (error instanceof WorkerConfigurationError) {
         return jsonError(requestUrl, 503, "access_not_configured", error.message);
       }
-      return jsonError(requestUrl, 401, "access_denied", "A valid Cloudflare Access session is required");
+      const response = jsonError(
+        requestUrl,
+        401,
+        "access_denied",
+        "A valid Cloudflare Access session is required",
+      );
+      if (error instanceof AccessAuthenticationError) {
+        response.headers.set("X-VoiceAgent-Access-Failure", error.reason);
+      }
+      return response;
     }
 
     if (isBackendPath(requestUrl.pathname)) {

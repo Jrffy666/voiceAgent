@@ -239,12 +239,28 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
         run: |
+          response_body="${RUNNER_TEMP}/frontend-smoke-response"
+          response_headers="${RUNNER_TEMP}/frontend-smoke-headers"
           status="$(curl --silent --show-error --retry 5 --retry-all-errors \
-            --output /dev/null --write-out '%{http_code}' \
+            --dump-header "${response_headers}" \
+            --output "${response_body}" --write-out '%{http_code}' \
             --header "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" \
             --header "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}" \
             "${FRONTEND_URL%/}/api/registrations")"
           if [ "$status" != "200" ]; then
-            echo "::error::Authenticated dashboard smoke test returned HTTP ${status}"
+            failure_source="cloudflare-access-or-unknown"
+            worker_reason="$(awk -F ': *' \
+              'tolower($1) == "x-voiceagent-access-failure" { gsub("\\r", "", $2); print $2 }' \
+              "${response_headers}" | tail -n 1)"
+            if [ -n "$worker_reason" ]; then
+              failure_source="frontend-worker:${worker_reason}"
+            elif grep --quiet '"error":"access_not_configured"' "${response_body}"; then
+              failure_source="frontend-worker:access_not_configured"
+            elif grep --quiet '"error":"access_denied"' "${response_body}"; then
+              failure_source="frontend-worker:access_denied"
+            elif grep --quiet '"error":"backend_unavailable"' "${response_body}"; then
+              failure_source="frontend-worker:backend_unavailable"
+            fi
+            echo "::error::Authenticated dashboard smoke test returned HTTP ${status} (${failure_source})"
             exit 1
           fi
