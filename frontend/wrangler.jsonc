@@ -3,6 +3,7 @@
   "name": "voice-agent-frontend",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-07-10",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -16,10 +17,43 @@
       "service": "voice-agent-api"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GuardQueryAgent",
+        "class_name": "GuardQueryAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GuardQueryAgent"]
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "DEV_AUTH_BYPASS": "false",
+    "LLM_PROVIDER": "qwen_api",
+    "QWEN_MODEL": "qwen3.5-2b",
+    "WORKERS_AI_MODEL": "@cf/qwen/qwen3-30b-a3b-fp8"
+  },
   "secrets": {
     "required": [
       "ACCESS_TEAM_DOMAIN",
-      "ACCESS_AUD"
+      "ACCESS_AUD",
+      "QWEN_BASE_URL",
+      "QWEN_API_KEY"
     ]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
   }
 }

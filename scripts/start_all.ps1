@@ -6,6 +6,7 @@ param(
     [string]$PgPassword = "voice_agent",
     [int]$PgPort = 55432,
     [string]$PythonExe = "C:\Users\20120\anaconda3\envs\torch-gpu\python.exe",
+    [string]$QwenApiKey = $env:QWEN_API_KEY,
     [int]$AgentPort = 8001,
     [int]$BackendPort = 3000,
     [int]$FrontendPort = 5173,
@@ -79,7 +80,8 @@ function Start-CmdService {
     param(
         [string]$Name,
         [string]$WorkingDirectory,
-        [string[]]$Lines
+        [string[]]$Lines,
+        [hashtable]$Environment = @{}
     )
 
     $safeName = $Name.ToLowerInvariant().Replace(" ", "-")
@@ -95,6 +97,9 @@ function Start-CmdService {
     $psi.WorkingDirectory = $WorkingDirectory
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    foreach ($key in $Environment.Keys) {
+        $psi.Environment[[string]$key] = [string]$Environment[$key]
+    }
 
     $process = [System.Diagnostics.Process]::Start($psi)
     if (-not $process) {
@@ -289,6 +294,10 @@ function Build-Backend {
 function Start-Agent {
     Write-Step "Starting ai-agent"
 
+    if ([string]::IsNullOrWhiteSpace($QwenApiKey) -or $QwenApiKey.Trim().Length -lt 32) {
+        throw "Set QWEN_API_KEY to a random value of at least 32 characters before startup."
+    }
+
     Stop-PortIfRequested -Name "ai-agent" -Port $AgentPort
     if (Test-PortListening -Port $AgentPort) {
         Write-Host "ai-agent is already listening on 127.0.0.1:$AgentPort"
@@ -300,17 +309,19 @@ function Start-Agent {
 
         $agentDir = Join-Path $Root "ai-agent"
         $agentSrc = Join-Path $agentDir "src"
-        Start-CmdService -Name "ai-agent" -WorkingDirectory $agentDir -Lines @(
-            "set PYTHONDONTWRITEBYTECODE=1",
-            "set PYTHONPATH=$agentSrc",
-            "set QWEN_MODEL_ID=qwen3.5-2b",
-            "`"$PythonExe`" -m uvicorn voice_agent.api.qwen_server:app --host 127.0.0.1 --port $AgentPort >> `"$LogsDir\ai-agent.log`" 2>&1"
+        Start-CmdService -Name "ai-agent" -WorkingDirectory $agentDir -Environment @{
+            PYTHONDONTWRITEBYTECODE = "1"
+            PYTHONPATH = $agentSrc
+            QWEN_API_KEY = $QwenApiKey.Trim()
+            QWEN_MODEL_ID = "qwen3.5-2b"
+        } -Lines @(
+            "`"$PythonExe`" -m uvicorn qwen_api.app:app --host 127.0.0.1 --port $AgentPort >> `"$LogsDir\ai-agent.log`" 2>&1"
         )
     }
 
     Wait-HttpOk -Name "ai-agent" -Url "http://127.0.0.1:$AgentPort/health" -TimeoutSeconds 300 -Ready {
         param($body)
-        return $body.status -eq "ok" -and $body.model_loaded -eq $true
+        return $body.status -eq "ok" -and -not [string]::IsNullOrWhiteSpace($body.model)
     } | Out-Null
 }
 
@@ -325,7 +336,6 @@ function Start-Backend {
         $backendDir = Join-Path $Root "backend"
         Start-CmdService -Name "backend" -WorkingDirectory $backendDir -Lines @(
             "set PORT=$BackendPort",
-            "set AI_AGENT_URL=http://127.0.0.1:$AgentPort",
             "node dist\index.js >> `"$LogsDir\backend.log`" 2>&1"
         )
     }
@@ -393,5 +403,6 @@ Write-Host "PostgreSQL: postgres://$PgUser`:******@127.0.0.1:$PgPort/$PgDatabase
 Write-Host "ai-agent:   http://127.0.0.1:$AgentPort/health"
 Write-Host "backend:    http://127.0.0.1:$BackendPort/health"
 Write-Host "frontend:   http://127.0.0.1:$FrontendPort/"
+Write-Host "Note: the GuardQueryAgent route runs in the Cloudflare Frontend Worker; use npm run preview:cloudflare or deploy it for Agent testing."
 Write-Host ""
 Write-Host "Open frontend: http://127.0.0.1:$FrontendPort/"

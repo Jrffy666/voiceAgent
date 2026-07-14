@@ -1,5 +1,7 @@
 # Assignment Requirements
 
+> 本文是原始作业需求拆解，保留为历史验收依据；当前 Cloudflare + Vapi + 门卫查询 Agent 架构、部署方式与环境变量以根目录 `README.md` 为准。
+
 Source assignment link:
 
 ```text

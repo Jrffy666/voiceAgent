@@ -6,6 +6,7 @@ import {
   Database,
   FileText,
   Loader2,
+  MessageCircle,
   Phone,
   RefreshCw,
   Search,
@@ -21,6 +22,7 @@ import {
   getRegistrations,
   getSessionDetail,
 } from "./api";
+import GuardAssistant from "./GuardAssistant";
 import { filterRegistrations, hasSearch } from "./search";
 import { sampleNotifications, sampleRegistrations } from "./sampleData";
 import type {
@@ -40,10 +42,11 @@ const emptySearch: RegistrationSearch = {
   phone: "",
 };
 
-type PageKey = "records";
+type PageKey = "records" | "assistant";
 
 const navItems = [
-  { label: "Records", icon: Table2, page: "records" as const },
+  { label: "访问记录", icon: Table2, page: "records" as const },
+  { label: "门卫助手", icon: MessageCircle, page: "assistant" as const },
 ];
 
 function healthState(health: BackendHealth | null, offline: boolean): HealthState {
@@ -598,8 +601,9 @@ function App() {
     () => filterRegistrations(registrations, submittedSearch),
     [registrations, submittedSearch],
   );
-  const pageTitle = "访客登记记录";
-  const pageSubtitle = "车辆、手机号、会话与门卫通知";
+  const pageTitle = activePage === "records" ? "访客登记记录" : "门卫查询 Agent";
+  const pageSubtitle =
+    activePage === "records" ? "车辆、手机号、会话与门卫通知" : "通过自然语言查询来访统计与高峰时段";
 
   return (
     <div className="appShell">
@@ -621,35 +625,39 @@ function App() {
           </div>
         ) : null}
 
-        <div className="contentGrid">
-          <div className="leftColumn">
-            <SearchPanel
-              search={search}
-              loading={loading}
-              resultCount={visibleRegistrations.length}
-              onSearchChange={setSearch}
-              onSubmit={handleSubmit}
-              onReset={handleReset}
-            />
-            <SummaryStrip registrations={visibleRegistrations} notifications={notifications} />
-            <RecordsTable
-              registrations={visibleRegistrations}
-              notificationMap={notificationMap}
-              selectedId={selectedId}
-              loading={loading}
-              onSelect={(registration) => setSelectedId(registration.registration_id)}
-            />
-          </div>
+        {activePage === "records" ? (
+          <div className="contentGrid">
+            <div className="leftColumn">
+              <SearchPanel
+                search={search}
+                loading={loading}
+                resultCount={visibleRegistrations.length}
+                onSearchChange={setSearch}
+                onSubmit={handleSubmit}
+                onReset={handleReset}
+              />
+              <SummaryStrip registrations={visibleRegistrations} notifications={notifications} />
+              <RecordsTable
+                registrations={visibleRegistrations}
+                notificationMap={notificationMap}
+                selectedId={selectedId}
+                loading={loading}
+                onSelect={(registration) => setSelectedId(registration.registration_id)}
+              />
+            </div>
 
-          <aside className="rightColumn">
-            <RecordDetail
-              registration={selectedRegistration}
-              notification={selectedNotification}
-              detail={detail}
-              loading={detailLoading}
-            />
-          </aside>
-        </div>
+            <aside className="rightColumn">
+              <RecordDetail
+                registration={selectedRegistration}
+                notification={selectedNotification}
+                detail={detail}
+                loading={detailLoading}
+              />
+            </aside>
+          </div>
+        ) : (
+          <GuardAssistant />
+        )}
       </main>
     </div>
   );

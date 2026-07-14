@@ -17,8 +17,19 @@ export const initialTables = [
   "visitor_sessions",
 ];
 
-export const requiredTables = [...initialTables, "vapi_tool_calls"];
-export const requiredMigrations = ["0001_initial.sql", "0002_vapi_integration.sql"];
+export const requiredTables = [...initialTables, "vapi_tool_calls", "guard_agent_query_audit"];
+export const requiredMigrations = [
+  "0001_initial.sql",
+  "0002_vapi_integration.sql",
+  "0003_guard_query_analytics.sql",
+];
+export const requiredIndexes = [
+  "idx_guard_agent_query_audit_actor_time",
+  "idx_guard_agent_query_audit_created_at",
+  "idx_registrations_company_entry_time",
+  "idx_registrations_entry_time",
+  "idx_registrations_name_entry_time",
+];
 
 function normalizedMigrationName(value) {
   return String(value).replaceAll("\\", "/").split("/").at(-1);
@@ -65,12 +76,26 @@ export function validateBaseline(tableNames, migrationNames) {
     errors.push("0002_vapi_integration.sql is recorded but vapi_tool_calls is missing");
   }
 
+  const guardAuditTablePresent = tables.has("guard_agent_query_audit");
+  const guardAnalyticsMigrationApplied = migrations.has(requiredMigrations[2]);
+  if (guardAuditTablePresent && !guardAnalyticsMigrationApplied) {
+    errors.push(
+      "guard_agent_query_audit exists but 0003_guard_query_analytics.sql is not recorded in d1_migrations",
+    );
+  }
+  if (guardAnalyticsMigrationApplied && !guardAuditTablePresent) {
+    errors.push(
+      "0003_guard_query_analytics.sql is recorded but guard_agent_query_audit is missing",
+    );
+  }
+
   return errors;
 }
 
-export function validateSchema(tableNames, migrationNames) {
+export function validateSchema(tableNames, migrationNames, indexNames = requiredIndexes) {
   const tables = new Set(tableNames);
   const migrations = new Set([...migrationNames].map(normalizedMigrationName));
+  const indexes = new Set(indexNames);
   const errors = validateBaseline(tables, migrations);
 
   const missingTables = requiredTables.filter((name) => !tables.has(name));
@@ -81,6 +106,11 @@ export function validateSchema(tableNames, migrationNames) {
   const missingMigrations = requiredMigrations.filter((name) => !migrations.has(name));
   if (missingMigrations.length > 0) {
     errors.push(`required migrations are not recorded: ${missingMigrations.join(", ")}`);
+  }
+
+  const missingIndexes = requiredIndexes.filter((name) => !indexes.has(name));
+  if (missingIndexes.length > 0) {
+    errors.push(`required indexes are missing: ${missingIndexes.join(", ")}`);
   }
 
   return [...new Set(errors)];
@@ -138,8 +168,11 @@ function readState(target) {
   const migrations = tables.has("d1_migrations")
     ? setFromRows(extractRows(runQuery("SELECT name FROM d1_migrations ORDER BY name", target)))
     : new Set();
+  const indexes = setFromRows(
+    extractRows(runQuery("SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY name", target)),
+  );
 
-  return { migrations, tables };
+  return { indexes, migrations, tables };
 }
 
 function main() {
@@ -153,10 +186,10 @@ function main() {
     throw new Error(`Unsupported D1 target: ${targetArgument}`);
   }
 
-  const { migrations, tables } = readState(target);
+  const { indexes, migrations, tables } = readState(target);
   const errors = mode === "baseline"
     ? validateBaseline(tables, migrations)
-    : validateSchema(tables, migrations);
+    : validateSchema(tables, migrations, indexes);
 
   if (errors.length > 0) {
     for (const error of errors) {
@@ -171,9 +204,11 @@ function main() {
   const presentRequiredMigrations = requiredMigrations.filter((name) =>
     normalizedMigrations.has(name),
   ).length;
+  const presentRequiredIndexes = requiredIndexes.filter((name) => indexes.has(name)).length;
   process.stdout.write(
     `D1 ${target} ${mode} check passed: ${presentRequiredTables}/${requiredTables.length} required tables, ` +
-      `${presentRequiredMigrations}/${requiredMigrations.length} required migrations.\n`,
+      `${presentRequiredMigrations}/${requiredMigrations.length} required migrations, ` +
+      `${presentRequiredIndexes}/${requiredIndexes.length} required indexes.\n`,
   );
 }
 

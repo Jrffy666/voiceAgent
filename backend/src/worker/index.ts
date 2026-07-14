@@ -14,6 +14,7 @@ import type { VisitorSessionRow } from "../types";
 import { HttpError } from "../utils/httpError";
 import { parseJson } from "../utils/json";
 import type { CoreVapiEventRequest, CoreVapiRegistrationRequest } from "../vapi/contracts";
+import { handleGuardAnalyticsRoute } from "./guardAnalyticsRoutes";
 
 type WorkerEnv = Env & {
   WECOM_WEBHOOK_URL?: string;
@@ -83,6 +84,8 @@ async function handleFetch(request: Request, env: WorkerEnv): Promise<Response> 
   if (request.method === "GET" && pathname === "/live") return json({ status: "ok" });
 
   const repository = new D1Repository(env.DB);
+  const guardAnalyticsResponse = await handleGuardAnalyticsRoute(request, repository);
+  if (guardAnalyticsResponse) return guardAnalyticsResponse;
   if (request.method === "GET" && (pathname === "/health" || pathname === "/ready")) {
     await env.DB.prepare("SELECT 1 AS ok").first();
     return json(

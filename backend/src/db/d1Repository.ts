@@ -22,6 +22,13 @@ import { parseJson, stringifyJson } from "../utils/json";
 import type {
   AppRepository,
   CommitStructuredRegistrationInput,
+  GuardPeakBucket,
+  GuardPeakPeriod,
+  GuardQueryAuditInput,
+  GuardQueryRange,
+  GuardVisitorCandidate,
+  GuardVisitorStats,
+  GuardVisitSummary,
   StructuredRegistrationRepository,
 } from "./repositoryContracts";
 
@@ -44,6 +51,20 @@ function chinaTimeText(date: Date): string {
 function isConstraintError(error: unknown): boolean {
   return error instanceof Error && /constraint|unique/i.test(error.message);
 }
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+const WEEKDAY_LABELS: Record<string, string> = {
+  "0": "星期日",
+  "1": "星期一",
+  "2": "星期二",
+  "3": "星期三",
+  "4": "星期四",
+  "5": "星期五",
+  "6": "星期六",
+};
 
 export class D1Repository implements AppRepository {
   private readonly client: D1Client;
@@ -585,6 +606,163 @@ export class D1Repository implements AppRepository {
     return this.all<TelephonyTurnRow>(
       "SELECT * FROM telephony_turns WHERE call_id = ? ORDER BY turn_index ASC",
       callId,
+    );
+  }
+
+  async getGuardVisitSummary(range: GuardQueryRange): Promise<GuardVisitSummary> {
+    const row = await this.first<{ visit_count: number; unique_vehicle_count: number }>(
+      `SELECT
+         COUNT(*) AS visit_count,
+         COUNT(DISTINCT replace(upper(plate_number), ' ', '')) AS unique_vehicle_count
+       FROM visitor_registrations
+       WHERE status = 'completed' AND entry_time >= ? AND entry_time < ?`,
+      range.start,
+      range.end,
+    );
+    return {
+      visitCount: row?.visit_count ?? 0,
+      uniqueVehicleCount: row?.unique_vehicle_count ?? 0,
+    };
+  }
+
+  async getGuardPeakPeriods(input: {
+    range: GuardQueryRange;
+    bucket: GuardPeakBucket;
+    limit: number;
+  }): Promise<GuardPeakPeriod[]> {
+    const bucketExpression = input.bucket === "hour"
+      ? "substr(entry_time, 1, 13) || ':00:00'"
+      : input.bucket === "day"
+        ? "substr(entry_time, 1, 10)"
+        : "strftime('%w', entry_time)";
+    const rows = await this.all<{ bucket_key: string; visit_count: number }>(
+      `SELECT ${bucketExpression} AS bucket_key, COUNT(*) AS visit_count
+       FROM visitor_registrations
+       WHERE status = 'completed' AND entry_time >= ? AND entry_time < ?
+       GROUP BY bucket_key
+       ORDER BY visit_count DESC, bucket_key ASC
+       LIMIT ?`,
+      input.range.start,
+      input.range.end,
+      input.limit,
+    );
+    return rows.map((row) => ({
+      key: row.bucket_key,
+      label: input.bucket === "weekday" ? (WEEKDAY_LABELS[row.bucket_key] ?? row.bucket_key) : row.bucket_key,
+      visitCount: row.visit_count,
+    }));
+  }
+
+  async findGuardVisitorCandidates(input: {
+    name: string;
+    limit: number;
+  }): Promise<GuardVisitorCandidate[]> {
+    const rows = await this.all<{
+      visitor_name: string;
+      phone_last4: string;
+      visit_count: number;
+      last_visit_time: string;
+    }>(
+      `SELECT visitor_name, substr(phone, -4) AS phone_last4,
+         COUNT(*) AS visit_count, MAX(entry_time) AS last_visit_time
+       FROM visitor_registrations
+       WHERE status = 'completed' AND visitor_name IS NOT NULL
+         AND visitor_name LIKE ? ESCAPE '\\' COLLATE NOCASE
+       GROUP BY visitor_name, phone_last4
+       ORDER BY CASE WHEN visitor_name = ? COLLATE NOCASE THEN 0 ELSE 1 END,
+         last_visit_time DESC, visitor_name ASC, phone_last4 ASC
+       LIMIT ?`,
+      `%${escapeLikePattern(input.name)}%`,
+      input.name,
+      input.limit,
+    );
+    return rows.map((row) => ({
+      visitorName: row.visitor_name,
+      phoneLast4: row.phone_last4,
+      visitCount: row.visit_count,
+      lastVisitTime: row.last_visit_time,
+    }));
+  }
+
+  async getGuardVisitorStats(input: {
+    range: GuardQueryRange;
+    name: string;
+    phoneLast4?: string;
+    recentLimit: number;
+  }): Promise<GuardVisitorStats> {
+    const phoneClause = input.phoneLast4 ? " AND substr(phone, -4) = ?" : "";
+    const commonValues = input.phoneLast4
+      ? [input.name, input.range.start, input.range.end, input.phoneLast4]
+      : [input.name, input.range.start, input.range.end];
+    const summary = await this.first<{
+      visit_count: number;
+      unique_vehicle_count: number;
+      last_visit_time: string | null;
+    }>(
+      `SELECT COUNT(*) AS visit_count,
+         COUNT(DISTINCT replace(upper(plate_number), ' ', '')) AS unique_vehicle_count,
+         MAX(entry_time) AS last_visit_time
+       FROM visitor_registrations
+       WHERE status = 'completed' AND visitor_name = ? COLLATE NOCASE
+         AND entry_time >= ? AND entry_time < ?${phoneClause}`,
+      ...commonValues,
+    );
+    const phoneRows = await this.all<{ phone_last4: string }>(
+      `SELECT DISTINCT substr(phone, -4) AS phone_last4
+       FROM visitor_registrations
+       WHERE status = 'completed' AND visitor_name = ? COLLATE NOCASE
+         AND entry_time >= ? AND entry_time < ?
+       ORDER BY phone_last4 ASC
+       LIMIT 20`,
+      input.name,
+      input.range.start,
+      input.range.end,
+    );
+    const recentRows = await this.all<{
+      plate_number: string;
+      target_company: string;
+      visit_reason: string;
+      entry_time: string;
+    }>(
+      `SELECT plate_number, target_company, visit_reason, entry_time
+       FROM visitor_registrations
+       WHERE status = 'completed' AND visitor_name = ? COLLATE NOCASE
+         AND entry_time >= ? AND entry_time < ?${phoneClause}
+       ORDER BY entry_time DESC
+       LIMIT ?`,
+      ...commonValues,
+      input.recentLimit,
+    );
+    return {
+      visitorName: input.name,
+      phoneLast4: input.phoneLast4 ?? null,
+      phoneLast4Options: phoneRows.map((row) => row.phone_last4),
+      visitCount: summary?.visit_count ?? 0,
+      uniqueVehicleCount: summary?.unique_vehicle_count ?? 0,
+      lastVisitTime: summary?.last_visit_time ?? null,
+      recentVisits: recentRows.map((row) => ({
+        plateNumber: row.plate_number,
+        targetCompany: row.target_company,
+        visitReason: row.visit_reason,
+        entryTime: row.entry_time,
+      })),
+    };
+  }
+
+  async recordGuardQueryAudit(input: GuardQueryAuditInput): Promise<void> {
+    await this.run(
+      `INSERT INTO guard_agent_query_audit (
+         audit_id, actor, tool, args_json, result_count, duration_ms, status, error, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      crypto.randomUUID(),
+      input.actor,
+      input.tool,
+      input.argsJson,
+      input.resultCount,
+      input.durationMs,
+      input.status,
+      input.error ?? null,
+      input.createdAt,
     );
   }
 

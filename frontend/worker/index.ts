@@ -1,16 +1,15 @@
+import { routeAgentRequest } from "agents";
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
 
-interface AssetBinding {
-  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
-}
+import {
+  GuardIdentityError,
+  guardActorFromIdentity,
+  guardAgentInstanceName,
+  isGuardAgentPath,
+  prepareGuardAgentRequest,
+} from "./guard-identity";
 
-interface Env {
-  ASSETS: AssetBinding;
-  API: AssetBinding;
-  ACCESS_TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
-  DEV_AUTH_BYPASS?: string;
-}
+export { GuardQueryAgent } from "./guard-agent";
 
 interface BackendRoute {
   method: "GET" | "HEAD" | "POST";
@@ -76,7 +75,7 @@ function isLocalHostname(hostname: string): boolean {
 }
 
 function canBypassAccess(requestUrl: URL, env: Env): boolean {
-  return isLocalHostname(requestUrl.hostname) && env.DEV_AUTH_BYPASS === "true";
+  return isLocalHostname(requestUrl.hostname) && env.DEV_AUTH_BYPASS.toLowerCase() === "true";
 }
 
 function normalizeAccessIssuer(value: string): string {
@@ -289,6 +288,19 @@ async function proxyBackend(request: Request, env: Env, identity: JWTPayload): P
   });
 }
 
+async function proxyGuardAgent(request: Request, env: Env, identity: JWTPayload): Promise<Response> {
+  const actor = guardActorFromIdentity(identity);
+  const instanceName = await guardAgentInstanceName(actor);
+  const response = await routeAgentRequest(prepareGuardAgentRequest(request, instanceName), env, {
+    locationHint: "apac",
+    props: { actor },
+  });
+  if (!response) {
+    throw new Error("GuardQueryAgent route did not resolve");
+  }
+  return response;
+}
+
 async function serveApplication(request: Request, env: Env): Promise<Response> {
   const requestUrl = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -334,6 +346,22 @@ export default {
       return response;
     }
 
+    if (isGuardAgentPath(requestUrl.pathname)) {
+      try {
+        return await proxyGuardAgent(request, env, identity);
+      } catch (error) {
+        if (error instanceof GuardIdentityError) {
+          return jsonError(requestUrl, 401, "guard_identity_missing", error.message);
+        }
+        console.error(
+          JSON.stringify({
+            event: "guard_agent_route_failed",
+            error: error instanceof Error ? error.message : "unknown",
+          }),
+        );
+        return jsonError(requestUrl, 503, "guard_agent_unavailable", "The guard assistant is temporarily unavailable");
+      }
+    }
     if (isBackendPath(requestUrl.pathname)) {
       return proxyBackend(request, env, identity);
     }

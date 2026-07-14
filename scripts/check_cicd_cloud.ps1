@@ -60,7 +60,7 @@ Invoke-CheckedCommand $backendDirectory "npx.cmd" @(
     "wrangler", "secret", "list", "--config", "wrangler.vapi.jsonc", "--format", "pretty"
 )
 
-Write-Host "Listing frontend secret names. ACCESS_TEAM_DOMAIN and ACCESS_AUD are required..."
+Write-Host "Listing frontend secret names. ACCESS_TEAM_DOMAIN, ACCESS_AUD, QWEN_BASE_URL, and QWEN_API_KEY are required..."
 Invoke-CheckedCommand $frontendDirectory "npx.cmd" @(
     "wrangler", "secret", "list", "--config", "wrangler.jsonc", "--format", "pretty"
 )

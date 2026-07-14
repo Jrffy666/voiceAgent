@@ -8,9 +8,12 @@
   },
   "scripts": {
     "dev": "vite --configLoader native --host 127.0.0.1",
+    "types:worker": "wrangler types",
+    "types:check:worker": "wrangler types --check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:worker": "tsc --noEmit -p tsconfig.worker.json",
-    "build": "npm run typecheck:worker && tsc -b && vite --configLoader native build && node scripts/verify-dist.mjs",
+    "test": "vitest run",
+    "build": "npm run types:check:worker && npm run typecheck:worker && tsc -b && vite --configLoader native build && node scripts/verify-dist.mjs",
     "preview": "vite --configLoader native preview --host 127.0.0.1",
     "preview:cloudflare": "npm run build && wrangler dev --var DEV_AUTH_BYPASS:true",
     "deploy": "npm run build && wrangler deploy",
@@ -18,18 +21,26 @@
     "verify:dist": "node scripts/verify-dist.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^2.0.0",
+    "@cloudflare/ai-chat": "^0.9.3",
     "@vitejs/plugin-react": "^4.3.4",
+    "agents": "^0.17.3",
+    "ai": "^6.0.224",
     "jose": "^6.2.3",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.7.2",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "workers-ai-provider": "^3.3.1",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.18.4",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
+    "vitest": "^4.1.10",
     "wrangler": "^4.110.0"
   }
 }

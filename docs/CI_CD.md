@@ -19,7 +19,9 @@ CI
 
 The workflow is `.github/workflows/voiceagent-ci-cd.yml`.
 
-`.github/dependabot.yml` opens weekly pull requests for GitHub Actions and the two npm projects so CI can validate dependency upgrades before they are merged.
+`.github/dependabot.yml` opens weekly pull requests for GitHub Actions, both npm projects, and the Python API so CI can validate dependency upgrades before they are merged.
+
+The personal Qwen process and its HTTPS Tunnel run outside Cloudflare Workers and are not deployed by this workflow. CI validates its OpenAI-compatible API with a fake runtime, so model weights are never downloaded in GitHub Actions.
 
 - Pull requests to `main` or `迭代分支` run CI only.
 - Pushes to `迭代分支` run CI only during the branch transition.
@@ -36,6 +38,7 @@ Complete these steps before the first push to `main`.
 Create `main`, make it the GitHub default branch, and protect it. Require pull requests and these status checks:
 
 ```text
+AI Agent CI
 Backend CI
 Frontend CI
 ```
@@ -106,9 +109,11 @@ voice-agent-vapi-ingress:
 voice-agent-frontend:
   ACCESS_TEAM_DOMAIN
   ACCESS_AUD
+  QWEN_BASE_URL
+  QWEN_API_KEY
 ```
 
-`secrets.required` makes deployment fail when one is missing. It does not upload local `.env` files. See <https://developers.cloudflare.com/workers/configuration/secrets/>.
+`QWEN_BASE_URL` must be the personal API HTTPS origin ending in `/v1`; `QWEN_API_KEY` must match the at-least-32-character key configured on that API. `secrets.required` makes deployment fail when one is missing. It does not upload local `.env` files. See <https://developers.cloudflare.com/workers/configuration/secrets/>.
 
 ### 5. Create the Access smoke-test identity
 
@@ -127,6 +132,7 @@ DLQ: voice-agent-notifications-dlq
 Worker: voice-agent-api
 Worker: voice-agent-vapi-ingress
 Worker: voice-agent-frontend
+Personal Qwen API: protected HTTPS `/v1` endpoint
 ```
 
 The downstream Workers have Service Bindings to `voice-agent-api`, so Core must exist first.
@@ -159,7 +165,7 @@ Cloudflare documents that CI migration apply skips confirmation, captures a back
 After the external setup is complete, commit the CI/CD changes on `迭代分支` and push them:
 
 ```powershell
-git add .github .gitignore backend frontend data docs README.md
+git add .github .gitignore ai-agent backend frontend data docs README.md
 git commit -m "ci: add Cloudflare production pipeline"
 git push origin 迭代分支
 ```

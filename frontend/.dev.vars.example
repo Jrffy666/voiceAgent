@@ -1,3 +1,5 @@
 # Copy to .dev.vars for local Cloudflare Worker development.
 ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
 ACCESS_AUD=local-development-audience
+QWEN_BASE_URL=https://qwen-api.example.com/v1
+QWEN_API_KEY=replace-with-at-least-32-random-characters
